@@ -2,7 +2,8 @@ import { TILE_LABELS, tileClass } from './tiles.js';
 import { tileFaceMarkup, tileAccessibleName, installTileFaceFallback } from './tile-visuals.js';
 import { gradeAnswer } from './practice.js';
 import { explainDiscard, analyzeStructure } from './analysis/explain.js';
-import { createExercise, validateExercise, EXERCISE_SCHEMA_VERSION, SCORING_VERSION } from './training/exercises.js';
+import { createLivePracticeExercise, validateExercise, EXERCISE_SCHEMA_VERSION, SCORING_VERSION } from './training/exercises.js';
+import { isWinningHand } from './training/waits.js';
 import { createDecisionRecord, RECORD_SCHEMA_VERSION } from './training/records.js';
 import { createLocalTrainingStore } from './storage/local.js';
 import { ARCHIVE_STORAGE_KEY, LEGACY_SESSION_KEY, emptyArchive, importTrainingJSON } from './storage/archive.js';
@@ -171,7 +172,7 @@ function generateQuestion({ focusHand = false } = {}) {
   try {
     const pending = pendingAcademyReplay;
     pendingAcademyReplay = null;
-    exercise = pending ?? createExercise({ seed: newId(), index: 0, taskType: mode, level: difficulty });
+    exercise = pending ?? createLivePracticeExercise({ seed: newId(), taskType: mode, level: difficulty });
     if (pending) validateExercise(exercise); // Never replay tampered historical snapshots.
     if (exercise.schemaVersion !== EXERCISE_SCHEMA_VERSION || exercise.answerRules.version !== SCORING_VERSION) {
       throw new Error('題目版本不是最新已驗證的版本');
@@ -181,7 +182,9 @@ function generateQuestion({ focusHand = false } = {}) {
     startedAt = performance.now();
     const isDiscard = mode === 'discard';
     $('#practice-heading').textContent = MODES[mode].title;
-    $('#mode-instruction').textContent = MODES[mode].instruction;
+    $('#mode-instruction').textContent = pending && isDiscard && isWinningHand(exercise.hand)
+      ? '這副歷史手牌已成一般和牌牌型。為保留舊紀錄，本題只是在假設必須捨牌時比較結構牌效，不是要你放棄和牌。'
+      : MODES[mode].instruction;
     $('#hand-description').textContent = MODES[mode].hand;
     $('#hand-count').textContent = `${exercise.hand.length} / ${isDiscard ? 17 : 16}`;
     $('#hand').setAttribute('aria-label', isDiscard ? '17 張手牌，選一張捨棄' : '16 張固定手牌，從下方選擇全部胡牌張');

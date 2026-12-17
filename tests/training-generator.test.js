@@ -137,3 +137,19 @@ test('訓練 winningTiles 與核心 count 資料形狀有顯式轉接', () => {
   assert.ok(coreForm.every(w => 'count' in w && !('copies' in w)));
   assert.throws(() => trainingWaitsToCoreDraws([{ tile: 1, copies: 9 }]), /無效/);
 });
+
+test('live practice skips completed hands but canonical history is byte-stable',async()=>{
+  const {createExercise,createLivePracticeExercise,replayExercise}=await import('../src/training/exercises.js');
+  const {isWinningHand}=await import('../src/training/waits.js');
+  const opts={seed:'win-filter-5',taskType:'discard',level:'beginner'};
+  const historical=createExercise({...opts,index:0});
+  assert.equal(historical.id,'ex3-b291497e-0');
+  assert.equal(isWinningHand(historical.hand),true);
+  const live=createLivePracticeExercise(opts);
+  assert.equal(live.id,'ex3-e83e3ed1-1');
+  assert.equal(isWinningHand(live.hand),false);
+  assert.deepEqual(replayExercise(live),live);
+  assert.deepEqual(replayExercise(historical),historical);
+  assert.deepEqual(createLivePracticeExercise({...opts,taskType:'multi_wait'}),
+    createExercise({...opts,taskType:'multi_wait',index:0}));
+});

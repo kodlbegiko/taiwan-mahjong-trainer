@@ -2,7 +2,7 @@ import { sortTiles, toCounts } from '../tiles.js';
 import { shanten, improvingDraws } from '../shanten.js';
 import { generateHand, gradeAnswer, rankDiscards } from '../practice.js';
 import { createSeededRandom, GENERATOR_VERSION, hashSeed } from './random.js';
-import { generateTenpaiHand, winningTiles } from './waits.js';
+import { generateTenpaiHand, isWinningHand, winningTiles } from './waits.js';
 
 export const EXERCISE_SCHEMA_VERSION = 3;
 export const LEGACY_EXERCISE_SCHEMA_VERSION = 2;
@@ -163,6 +163,17 @@ export function validateExercise(exercise, { verifyAnswers = true } = {}) {
     }
   }
   return true;
+}
+
+/** Fresh UI exercises may skip an already complete hand. Leave canonical
+ * seed/index generation untouched: old snapshots and formal banks depend on it. */
+export function createLivePracticeExercise({seed,taskType='discard',level='intermediate'}={}){
+  if(taskType!=='discard')return createExercise({seed,taskType,level,index:0});
+  for(let index=0;index<16;index++){
+    const exercise=createExercise({seed,taskType,level,index});
+    if(!isWinningHand(exercise.hand))return exercise;
+  }
+  throw new RangeError('尚未抽到需要捨牌的手牌，請重新抽題');
 }
 
 /** Reconstruct any known exercise version and check all fields, including its answers. */
