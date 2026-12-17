@@ -121,3 +121,58 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
     assert.match(renderSkillDiagnostics(d),/data-skill-diagnostics="unavailable"/);
   }
 });
+
+test('verified archive is read once per lesson refresh and once per review batch',async()=>{
+  const {createAcademyBridge,ACADEMY_CONTRACT}=await import('../src/academy-ui/academy-bridge.js');
+  const {getCanonicalExercise}=await import('../src/academy/question-internal.js');
+  const {toPublicQuestion}=await import('../src/academy/questions.js');
+  const {getLessonPublic}=await import('../src/academy/lessons.js');
+  const questionId='academy-q-002',questionVersion='1.0.0',lessonId='academy-l1-01';
+  const q={questionId,questionVersion};
+  const ex=getCanonicalExercise(questionId);
+  const timestamp='2026-11-25T00:00:00.000Z';
+  const records=Array.from({length:8},(_,i)=>createDecisionRecord(ex,ex.answer.expectedTiles,{
+    durationMs:50,timestamp,attemptId:'proof-'+i,
+  }));
+  const links=records.map(record=>({...q,lessonId,recordRef:{kind:'legacy-v3',id:record.id}}));
+  const raw=JSON.stringify({...emptyArchive(),exercises:[ex],records});
+  let bytes=raw,reads=0;
+  const guarded={getItem(key){
+    if(key!==ARCHIVE_STORAGE_KEY)return null;
+    reads++;return bytes;
+  }};
+  const source={
+    contractVersion:ACADEMY_CONTRACT,getLessons:()=>[getLessonPublic(lessonId)],
+    getQuestionRefs:()=>[q],getPublicQuestion:toPublicQuestion,
+    getDashboard:()=>({profile:{contractVersion:ACADEMY_CONTRACT},
+      reviewPlan:{contractVersion:ACADEMY_CONTRACT,items:[]}}),
+    getProvenanceLinks:()=>links,submitStructuralAnswer:()=>{},
+  };
+  const bridge=createAcademyBridge(source,guarded,{now:()=>timestamp});
+  assert.equal(reads,1);
+  assert.equal(bridge.links.links.length,8);
+  assert.equal(bridge.progress(bridge.lessons[0]).completed,1);
+  const reviewItems=links.map(link=>({...q,sourceRecordRefs:[link.recordRef]}));
+  reads=0;
+  assert.deepEqual(bridge.reviewLinks(reviewItems),links);
+  assert.equal(reads,1);
+
+  // Another tab removes one record after refresh: the next review must not
+  // reuse stale proof from the earlier batch, even if the sidecar still has it.
+  bytes=JSON.stringify({...emptyArchive(),exercises:[ex],records:records.slice(1)});
+  assert.equal(bridge.reviewLinks(reviewItems)[0],null);
+  assert.deepEqual(bridge.reviewLinks(reviewItems).slice(1),links.slice(1));
+  // A valid-looking but different canonical exercise with the same record ID
+  // still cannot prove the earlier link.
+  const other=getCanonicalExercise('academy-q-003');
+  const replacement=createDecisionRecord(other,other.answer.expectedTiles,{
+    durationMs:50,timestamp,attemptId:records[0].id,
+  });
+  bytes=JSON.stringify({...emptyArchive(),exercises:[ex,other],records:[replacement,...records.slice(1)]});
+  assert.equal(bridge.reviewLinks(reviewItems)[0],null);
+  bytes='{"invalid":';
+  assert.deepEqual(bridge.reviewLinks(reviewItems),Array(8).fill(null));
+  bridge.refresh();
+  assert.equal(bridge.progress(bridge.lessons[0]).completed,0);
+  assert.equal(bytes,'{"invalid":');
+});

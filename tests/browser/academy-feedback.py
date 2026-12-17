@@ -1,5 +1,6 @@
 """Click through the official structural lessons; no injected scoring or fixtures."""
 import os
+from datetime import datetime, timedelta, timezone
 from playwright.sync_api import sync_playwright, expect
 from _release_site import served_site
 
@@ -41,6 +42,16 @@ def run(browser, base, width, height):
           'tw-mahjong-trainer:archive:v3')).records.map(({grade,errorTypes})=>({grade,errorTypes}))""")
         assert [record['grade'] for record in stored] == ['improve', 'improve']
         assert stored[1]['errorTypes'] == ['missed-winning-tile', 'false-winning-tile']
+        # Reopen genuinely offline after both wrongly answered questions become due.
+        page.wait_for_function('Boolean(navigator.serviceWorker.controller)', timeout=45000)
+        page.clock.set_fixed_time(datetime.now(timezone.utc) + timedelta(days=2))
+        context.set_offline(True)
+        page.reload(wait_until='domcontentloaded')
+        review = page.locator('[data-live-action="review-question"]')
+        expect(review).to_have_count(2, timeout=45000)
+        page.locator('[data-live-action="review-question"][data-question="academy-q-001"]').click()
+        expect(page.locator('#academy-question h2')).to_contain_text('academy-q-001')
+        expect(page.locator('[data-structural-feedback]')).to_have_count(0)
     finally:
         context.close()
 

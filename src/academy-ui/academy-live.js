@@ -164,6 +164,8 @@ export function renderSkillDiagnostics(dashboard,{compact=false}={}){
 function todayView(b){
   const profile=b.dashboard.profile;
   const due=b.getDueItems();
+  const shown=due.slice(0,6);
+  const reviewLinks=b.reviewLinks(shown);
   const next=b.lessons.find(x=>b.canStart(x)&&!b.progress(x).done)
     ??b.lessons.find(x=>b.canStart(x));
   const known=profile.skills.filter(x=>x.attempts>0);
@@ -182,8 +184,8 @@ function todayView(b){
     '</section>'
     +renderSkillDiagnostics(b.dashboard,{compact:true})
     +'<section class="academy-surface"><h2>來自 Adaptive 的複習計畫</h2>'
-    +(due.length?due.slice(0,6).map(x=>{
-      const link=b.reviewLink(x);
+    +(shown.length?shown.map((x,i)=>{
+      const link=reviewLinks[i];
       return '<div class="academy-queue-row"><div><strong>'+escapeHTML(x.skillTagIds.join('、')||x.questionId)+'</strong><small>'+escapeHTML(x.questionId)+' · '+date(x.dueAt)+'</small></div>'+
         (link?button('重做',link.scenario?'review-scenario':'review-question','data-lesson="'+escapeHTML(link.lessonId)+'" data-question="'+escapeHTML(link.questionId)+'" data-version="'+escapeHTML(link.questionVersion)+'"'):'<span class="academy-muted">須由正式題庫映射才能重做</span>')+'</div>';
     }).join(''):'<p>沒有到期的可重播題目，不代表能力已達標。</p>')+'</section>'

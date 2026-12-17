@@ -28,22 +28,29 @@ function verifyLinkMap(value){
   }
   return value;
 }
-function recordProof(storage,id) {
+// Keep the verified lookup within one operation. Never reuse it after a
+// different operation: another tab may replace or damage the underlying bytes.
+function readRecordProofs(storage) {
   const raw=storage?.getItem(ARCHIVE_STORAGE_KEY);
-  if(typeof raw!=='string') return null;
-  const verified=importTrainingJSON(raw);
-  const actual=verified.records.find(x=>x.schemaVersion===3&&x.id===id);
-  return actual ? {id:actual.id,exerciseId:actual.exerciseId,taskType:actual.taskType,
-    hand:actual.exerciseSnapshot.hand,visibleTiles:actual.exerciseSnapshot.visibleTiles,
-    seed:actual.exerciseSnapshot.seed,index:actual.exerciseSnapshot.index,
-    generatorVersion:actual.exerciseSnapshot.generatorVersion} : null;
+  const proofs=new Map();
+  if(typeof raw!=='string') return proofs;
+  for(const actual of importTrainingJSON(raw).records){
+    if(actual.schemaVersion!==3)continue;
+    const snapshot=actual.exerciseSnapshot;
+    proofs.set(actual.id,{exerciseId:actual.exerciseId,taskType:actual.taskType,
+      hand:snapshot.hand,visibleTiles:snapshot.visibleTiles,seed:snapshot.seed,
+      index:snapshot.index,generatorVersion:snapshot.generatorVersion});
+  }
+  return proofs;
 }
 function readLinks(storage){
   if(!storage||typeof storage.getItem!=='function') throw new Error('本機儲存不可使用');
   const raw=storage.getItem(UI_PROGRESS_KEY);
   const map=raw===null?emptyLinks():verifyLinkMap(JSON.parse(raw));
   // Treat all UI link metadata as untrusted until its canonical v3 record exists.
-  return {...map,links:map.links.filter(x=>recordProof(storage,x.recordRef.id))};
+  if(!map.links.length)return map;
+  const proofs=readRecordProofs(storage);
+  return {...map,links:map.links.filter(x=>proofs.has(x.recordRef.id))};
 }
 function writeLinks(storage,value){
   verifyLinkMap(value);
@@ -77,9 +84,9 @@ function assertPublicQuestion(q,ref) {
 }
 /** UI-owned linkage is not trusted evidence until it matches both a v3 raw
  * record AND AI3's public immutable question projection. */
-function provenLessonLink(facade,storage,link,lessons){
+function provenLessonLink(facade,proofs,link,lessons){
   try {
-    const record=recordProof(storage,link.recordRef.id);
+    const record=proofs.get(link.recordRef.id);
     const ref={questionId:link.questionId,questionVersion:link.questionVersion};
     const publicQ=assertPublicQuestion(facade.getPublicQuestion(ref),ref);
     const lesson=lessons.find(x=>x.lessonId===link.lessonId);
@@ -128,7 +135,13 @@ export function createAcademyBridge(facade,storage,{now=()=>new Date().toISOStri
         this.links={...emptyLinks(),links:clone(official),
           selectedLessonId:prior??official.at(-1)?.lessonId??null};
       }
-      this.links.links=this.links.links.filter(link=>provenLessonLink(facade,storage,link,this.lessons));
+      if(this.links.links.length){
+        // Recheck actual records, not just sidecar references. Invalid or
+        // removed archives can never grant lesson completion.
+        let proofs;
+        try{proofs=readRecordProofs(storage);}catch{proofs=new Map();}
+        this.links.links=this.links.links.filter(link=>provenLessonLink(facade,proofs,link,this.lessons));
+      }
       if(this.selectedLessonId===null) this.selectedLessonId=this.links.selectedLessonId;
       return this;
     },
@@ -232,7 +245,7 @@ export function createAcademyBridge(facade,storage,{now=()=>new Date().toISOStri
         this.phase='failed';this.error='評分或紀錄引用不符；不更新課程進度。';return null;
       }
       this.result=clone(result);this.phase='graded';
-      if(result.durable!==true||!recordProof(storage,result.recordRef.id)) {
+      if(result.durable!==true||!readRecordProofs(storage).has(result.recordRef.id)) {
         this.phase='failed';this.error='原始作答尚未證實永久保存；目前僅能顯示評分，不計入課程進度。';
         return result;
       }
@@ -274,26 +287,37 @@ export function createAcademyBridge(facade,storage,{now=()=>new Date().toISOStri
         &&!(x.reasonCodes??[]).some(y=>y.startsWith('unavailable:')));
     },
     reviewLink(item){
-      if(!item||!validRef(item))return null;
-      if(!fixtureOnly&&item.sourceRecordRefs?.some(r=>r.kind==='academy-v1')){
-        const resolved=facade.resolveReviewQuestion(item);
-        if(resolved?.available&&resolved.source==='academy-scenario'&&resolved.lesson&&
-           this.canStart(resolved.lesson))return {...resolved.questionRef,lessonId:resolved.lesson.lessonId,scenario:true};
-        return null;
-      }
-      // Adaptive now emits academy-q-* for verified provenance, but imported
-      // legacy v3 reviews may still use ex3-*; never guess the mapping.
-      const matches=this.links.links.filter(l=>{
-        const proof=recordProof(storage,l.recordRef.id);
-        const sameQuestion=l.questionId===item.questionId &&
-          l.questionVersion===item.questionVersion;
-        const legacyMatch=item.questionVersion==='legacy-exercise-v3' &&
-          proof?.exerciseId===item.questionId;
-        const referenced=Array.isArray(item.sourceRecordRefs) &&
-          item.sourceRecordRefs.some(r=>r.kind===l.recordRef.kind&&r.id===l.recordRef.id);
-        return proof && referenced && (sameQuestion || legacyMatch);
+      return this.reviewLinks([item])[0];
+    },
+    reviewLinks(items){
+      let proofs;
+      return items.map(item=>{
+        if(!item||!validRef(item))return null;
+        if(!fixtureOnly&&item.sourceRecordRefs?.some(r=>r.kind==='academy-v1')){
+          const resolved=facade.resolveReviewQuestion(item);
+          if(resolved?.available&&resolved.source==='academy-scenario'&&resolved.lesson&&
+             this.canStart(resolved.lesson))return {...resolved.questionRef,lessonId:resolved.lesson.lessonId,scenario:true};
+          return null;
+        }
+        // Adaptive now emits academy-q-* for verified provenance, but imported
+        // legacy v3 reviews may still use ex3-*; never guess the mapping.
+        if(!this.links.links.length)return null;
+        if(!proofs){
+          try{proofs=readRecordProofs(storage);}catch{proofs=new Map();}
+        }
+        const matches=this.links.links.filter(l=>{
+          const proof=proofs.get(l.recordRef.id);
+          const sameQuestion=l.questionId===item.questionId &&
+            l.questionVersion===item.questionVersion;
+          const legacyMatch=item.questionVersion==='legacy-exercise-v3' &&
+            proof?.exerciseId===item.questionId;
+          const referenced=Array.isArray(item.sourceRecordRefs) &&
+            item.sourceRecordRefs.some(r=>r.kind===l.recordRef.kind&&r.id===l.recordRef.id);
+          return proof && referenced && (sameQuestion || legacyMatch)
+            && provenLessonLink(facade,proofs,l,this.lessons);
+        });
+        return matches.length?matches[matches.length-1]:null;
       });
-      return matches.length?matches[matches.length-1]:null;
     },
   };
   return bridge.refresh();
