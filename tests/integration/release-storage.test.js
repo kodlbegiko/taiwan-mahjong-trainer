@@ -83,3 +83,59 @@ test('UI persistence gate: quota denial remains in-memory and never overwrites c
   assert.equal(raw.get(ARCHIVE_STORAGE_KEY), '{invalid');
   assert.equal(raw.get(LEGACY_SESSION_KEY), legacyBytes);
 });
+
+test('fresh classic append respects newer Academy records and does not resurrect a removed persisted attempt',()=>{
+  const {raw,storage}=makeStorage();
+  const classic=createLocalTrainingStore(storage);
+  classic.load(); // Initialized before the Academy writes.
+  const ex=createExercise({seed:'reader-head',taskType:'tenpai'}), answer=ex.answer.expectedTiles;
+  createLocalTrainingStore(storage).addDecision(ex,answer,{...opts,attemptId:'academy'});
+  assert.equal(classic.appendDecision(ex,answer,{...opts,attemptId:'classic'}).durable,true);
+  let persisted=importTrainingJSON(raw.get(ARCHIVE_STORAGE_KEY));
+  assert.deepEqual(persisted.records.map(x=>x.id),['academy','classic']);
+  persisted.records=persisted.records.filter(x=>x.id!=='academy');
+  raw.set(ARCHIVE_STORAGE_KEY,exportTrainingJSON(persisted));
+  classic.appendDecision(ex,answer,{...opts,attemptId:'classic2'});
+  assert.deepEqual(importTrainingJSON(raw.get(ARCHIVE_STORAGE_KEY)).records.map(x=>x.id),['classic','classic2']);
+  assert.equal(raw.get(LEGACY_SESSION_KEY),legacyBytes);
+});
+
+test('fresh append retains quota-blocked attempts and recovers them without replacing official records',()=>{
+  const {raw,storage}=makeStorage();
+  let blocked=true;
+  const ex=createExercise({seed:'local-pending-head',taskType:'multi_wait'}), answer=ex.answer.expectedTiles;
+  const classic=createLocalTrainingStore({...storage,setItem(key,value){
+    if(blocked)throw new Error('QuotaExceededError');
+    storage.setItem(key,value);
+  }});
+  assert.equal(classic.appendDecision(ex,answer,{...opts,attemptId:'pending'}).durable,false);
+  assert.equal(raw.get(ARCHIVE_STORAGE_KEY),undefined);
+  assert.deepEqual(classic.load().records.map(x=>x.id),['pending']);
+  createLocalTrainingStore(storage).addDecision(ex,answer,{...opts,attemptId:'academy'});
+  blocked=false;
+  assert.equal(classic.appendDecision(ex,answer,{...opts,attemptId:'classic'}).durable,true);
+  assert.deepEqual(importTrainingJSON(raw.get(ARCHIVE_STORAGE_KEY)).records.map(x=>x.id),
+    ['academy','pending','classic']);
+});
+
+test('fresh append leaves a corrupt new archive and a changed pre-write archive untouched',()=>{
+  const {raw,storage}=makeStorage();
+  const ex=createExercise({seed:'local-race-head',taskType:'tenpai'}), answer=ex.answer.expectedTiles;
+  const classic=createLocalTrainingStore(storage);
+  classic.load();
+  raw.set(ARCHIVE_STORAGE_KEY,'{late-corruption');
+  assert.equal(classic.appendDecision(ex,answer,{...opts,attemptId:'kept-in-memory'}).durable,false);
+  assert.equal(raw.get(ARCHIVE_STORAGE_KEY),'{late-corruption');
+  const newer=makeStorage();
+  createLocalTrainingStore(newer.storage).addDecision(ex,answer,{...opts,attemptId:'from-other-view'});
+  const bytes=newer.raw.get(ARCHIVE_STORAGE_KEY);
+  raw.delete(ARCHIVE_STORAGE_KEY);
+  let reads=0;
+  const another=createLocalTrainingStore({...storage,getItem(key){
+    if (key===ARCHIVE_STORAGE_KEY && ++reads===2) raw.set(key,bytes);
+    return storage.getItem(key);
+  }});
+  assert.equal(another.appendDecision(ex,answer,{...opts,attemptId:'raced'}).durable,false);
+  assert.equal(raw.get(ARCHIVE_STORAGE_KEY),bytes);
+  assert.deepEqual(another.load().records.map(x=>x.id),['raced']);
+});

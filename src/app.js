@@ -88,7 +88,7 @@ function displayStorageCondition() {
   const notice = $('#storage-status');
   const issues = [];
   if (storageCondition === 'corrupt') issues.push('v3 訓練封存資料損毀，本次只使用記憶體；原始封存不會覆寫。');
-  if (storageCondition === 'blocked') issues.push('瀏覽器儲存被拒絕或空間不足，本次紀錄僅保留到關閉頁面。');
+  if (storageCondition === 'blocked') issues.push('本次未能確認寫入本機封存，作答暫保留在此頁面。');
   if (storageNotice) issues.push(storageNotice);
   notice.hidden = issues.length === 0;
   notice.textContent = issues.join(' ');
@@ -274,18 +274,20 @@ function finishRecord(chosen, expectedGrade) {
   if (preview.schemaVersion !== RECORD_SCHEMA_VERSION || preview.grade !== expectedGrade ||
       preview.exerciseSnapshot.id !== exercise.id) throw new Error('紀錄評分與題目不一致');
   // The official storage adapter writes the complete immutable exercise snapshot.
-  const record = localStore.addDecision(exercise, chosen, options);
+  const saved = localStore.appendDecision(exercise, chosen, options);
+  if (saved.durable) storageCondition = 'ok';
+  else if (storageCondition !== 'corrupt') storageCondition = 'blocked';
   archive = localStore.load();
   updateProgress();
-  return record;
+  return saved;
 }
 
-function revealResult(record) {
+function revealResult({ record, durable }) {
   finished = true;
   $('#answer').hidden = false;
   $('#next').hidden = false;
   $('#skip').hidden = true;
-  $('#exercise-status').textContent = `${LABELS[record.grade]} · 本題已記錄`;
+  $('#exercise-status').textContent = `${LABELS[record.grade]} · ${durable ? '本題已儲存' : '本題暫存在此頁面'}`;
   $('#exercise-status').className = `status ${record.grade}`;
   updateSteps(true);
   $('#answer-heading').focus();
@@ -298,7 +300,7 @@ function submitDiscard(tile, pickedIndex) {
     const grading = gradeAnswer(ranking, tile);
     const explain = explainDiscard(exercise.hand, tile, { visibleTiles: exercise.visibleTiles, maxDecompositions: 4 });
     reconcileExplanation(explain, ranking, grading);
-    const record = finishRecord(tile, grading.grade);
+    const saved = finishRecord(tile, grading.grade);
     $('#hand').innerHTML = exercise.hand.map((value, index) => tileMarkup(value, index, { interactive: false, picked: index === pickedIndex })).join('');
     $('#discard-comparison').hidden = false;
     $('#discard-rankings').hidden = false;
@@ -320,7 +322,7 @@ function submitDiscard(tile, pickedIndex) {
     }).join('');
     $('#draw-details').textContent = `你捨棄 ${tileName(tile)} 後的有效進張：${drawList(grading.answer.draws)}。`;
     renderTeaching(explain);
-    revealResult(record);
+    revealResult(saved);
   } catch (error) { showAnswerError(error); }
 }
 
@@ -331,7 +333,8 @@ function submitWaits() {
     const preview = createDecisionRecord(exercise, choice, {
       durationMs: 0, timestamp: new Date().toISOString(), attemptId: `preview-${newId()}`,
     });
-    const record = finishRecord(choice, preview.grade);
+    const saved = finishRecord(choice, preview.grade);
+    const { record } = saved;
     $('#wait-options').querySelectorAll('button').forEach(button => { button.disabled = true; });
     $('#submit-waits').disabled = true;
     $('#discard-comparison').hidden = true;
@@ -351,7 +354,7 @@ function submitWaits() {
     renderStructure(structure, analyzeStructure(exercise.hand));
     $('#explanation-advanced').append(structure);
     $('#explanation-details').open = false;
-    revealResult(record);
+    revealResult(saved);
   } catch (error) { showAnswerError(error); }
 }
 
