@@ -4,6 +4,9 @@ import { gradeAnswer } from './practice.js';
 import { explainDiscard, analyzeStructure } from './analysis/explain.js';
 import { createLivePracticeExercise, validateExercise, EXERCISE_SCHEMA_VERSION, SCORING_VERSION } from './training/exercises.js';
 import { isWinningHand } from './training/waits.js';
+import { handShapeKey } from './training/diagnostic-bank.js';
+import { nextMistakeDrill } from './training/mistake-drills.js';
+import { mistakeFocus, mistakeFocusesFor } from './training/mistake-types.js';
 import { createDecisionRecord, RECORD_SCHEMA_VERSION } from './training/records.js';
 import { createLocalTrainingStore } from './storage/local.js';
 import { ARCHIVE_STORAGE_KEY, LEGACY_SESSION_KEY, emptyArchive, importTrainingJSON } from './storage/archive.js';
@@ -32,6 +35,8 @@ let legacyOriginal = [];
 let pendingWorker = null;
 let installPrompt = null;
 let pendingAcademyReplay = null;
+let pendingMistakeDrill = null;
+const shownMistakeHands = new Set();
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const tileName = tile => TILE_LABELS[tile] ?? '未知牌';
@@ -171,8 +176,10 @@ function renderWaitPicker() {
 function generateQuestion({ focusHand = false } = {}) {
   try {
     const pending = pendingAcademyReplay;
+    const targeted = pendingMistakeDrill;
     pendingAcademyReplay = null;
-    exercise = pending ?? createLivePracticeExercise({ seed: newId(), taskType: mode, level: difficulty });
+    pendingMistakeDrill = null;
+    exercise = targeted?.exercise ?? pending ?? createLivePracticeExercise({ seed: newId(), taskType: mode, level: difficulty });
     if (pending) validateExercise(exercise); // Never replay tampered historical snapshots.
     if (exercise.schemaVersion !== EXERCISE_SCHEMA_VERSION || exercise.answerRules.version !== SCORING_VERSION) {
       throw new Error('題目版本不是最新已驗證的版本');
@@ -188,6 +195,10 @@ function generateQuestion({ focusHand = false } = {}) {
     $('#hand-description').textContent = MODES[mode].hand;
     $('#hand-count').textContent = `${exercise.hand.length} / ${isDiscard ? 17 : 16}`;
     $('#hand').setAttribute('aria-label', isDiscard ? '17 張手牌，選一張捨棄' : '16 張固定手牌，從下方選擇全部胡牌張');
+    const banner = $('#mistake-focus');
+    banner.hidden = !targeted;
+    banner.textContent = targeted ? `補練：${targeted.focus.title}。${targeted.focus.hint} 這是普通練習，不計入前後測。` : '';
+    $('#mistake-notice').hidden = true;
     $('#hand').innerHTML = exercise.hand.map((tile, index) => tileMarkup(tile, index, { interactive: isDiscard })).join('');
     $('#wait-picker').hidden = isDiscard;
     if (!isDiscard) renderWaitPicker();
@@ -283,6 +294,14 @@ function finishRecord(chosen, expectedGrade) {
 }
 
 function revealResult({ record, durable }) {
+  const drills = mistakeFocusesFor(record.errorTypes,record.taskType);
+  $('#mistake-recommendations').hidden = drills.length === 0;
+  $('#mistake-buttons').replaceChildren(...drills.map(error => {
+    const button = createText('button', `補練：${mistakeFocus(error).title}`, 'secondary');
+    button.type = 'button';
+    button.dataset.mistakeError = error;
+    return button;
+  }));
   finished = true;
   $('#answer').hidden = false;
   $('#next').hidden = false;
@@ -394,7 +413,52 @@ function switchMode(nextMode) {
   generateQuestion();
 }
 
+function tryMistakeDrill(error) {
+  const focus = mistakeFocus(error);
+  if (!focus) return '補練類型不受支援。';
+  try {
+    const seen = new Set(shownMistakeHands);
+    const raw = localStorage.getItem(ARCHIVE_STORAGE_KEY);
+    // The Academy may have added answers since this surface loaded.
+    const archives = raw === null ? [archive] : [archive,importTrainingJSON(raw)];
+    for (const item of archives) {
+      for (const r of item.records) seen.add(handShapeKey(r.exerciseSnapshot.hand));
+      for (const e of item.exercises) seen.add(handShapeKey(e.hand));
+    }
+    if (exercise) seen.add(handShapeKey(exercise.hand));
+    const next = nextMistakeDrill(error, seen);
+    if (!next) return '這類固定補練題都做過或在本頁看過了。可繼續一般練習；不拿舊牌面冒充換題。';
+    shownMistakeHands.add(handShapeKey(next.hand));
+    pendingMistakeDrill = { exercise: next, focus };
+    if (focus.taskType === mode) generateQuestion({ focusHand: true });
+    else {
+      switchMode(focus.taskType);
+      (mode === 'discard' ? $('#hand button') : $('#wait-options button:not(:disabled)'))?.focus();
+    }
+    return null;
+  } catch {
+    return '本機紀錄或補練題暫時無法核對，沒有換題；原作答保留。';
+  }
+}
+
 function registerEvents() {
+  window.addEventListener('academy:practice-mistake',event=>{
+    if (!event.detail || typeof event.detail !== 'object') return;
+    const error=tryMistakeDrill(event.detail.errorType);
+    if (error) event.detail.message=error;
+    else event.preventDefault();
+  });
+  $('#mistake-buttons').addEventListener('click', event=>{
+    const button=event.target.closest('button[data-mistake-error]');
+    if (!button) return;
+    const error=tryMistakeDrill(button.dataset.mistakeError);
+    if (error) {
+      const note=$('#mistake-notice');
+      note.textContent=error;
+      note.hidden=false;
+      note.focus();
+    }
+  });
   // Academy sends only a public task type and optional saved exercise ID.
   // Legacy app alone owns the full private Exercise, canonical scorer and v3 writer.
   window.addEventListener('academy:open-legacy', event => {

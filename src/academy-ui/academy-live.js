@@ -1,5 +1,6 @@
 /** Pure UI renderer. No private Question, answer key, or scoring code is imported. */
 import {tileAccessibleName,tileFaceMarkup} from '../tile-visuals.js';
+import {mistakeFocus,mistakeFocusesFor} from '../training/mistake-types.js';
 
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&#39;'}[c]));
 const pct=v=>Number.isFinite(v)?Math.round(v*100)+'%':'樣本不足';
@@ -55,6 +56,7 @@ function chooseQuestion(bridge){
   if(bridge.result?.gradingResult){
     const g=bridge.result.gradingResult;
     const ex=g.explanation??{};
+    const drills=bridge.phase==='saved'&&g.status==='graded'?mistakeFocusesFor(g.errorTypeIds,q.taskType):[];
     feedback='<section id="academy-grade" class="academy-surface" aria-live="polite"><h3>正式 GradingResult · '+escapeHTML(g.grade)+'</h3>'
       +'<p><strong>評分 '+pct(g.score)+'</strong> · '+escapeHTML(g.scoringVersion??'')+'</p>'
       +(ex.answerSummary?'<p>'+escapeHTML(ex.answerSummary)+'</p>':'')
@@ -62,6 +64,8 @@ function chooseQuestion(bridge){
       +structuralFeedback(g,q.taskType)
       +(Array.isArray(ex.commonMisconceptions)&&ex.commonMisconceptions.length?
         '<h4>解題提醒</h4><ul>'+ex.commonMisconceptions.map(x=>'<li>'+escapeHTML(x)+'</li>').join('')+'</ul>':'')
+      +(drills.length?'<h4>換一副牌，再練這個錯因</h4><div class="button-row">'+drills.map(error=>
+        button('補練：'+mistakeFocus(error).title,'practice-mistake','data-error="'+escapeHTML(error)+'"')).join('')+'</div>':'')
       +'<small>RecordRef：'+escapeHTML(bridge.result.recordRef?.kind)+' / '+escapeHTML(bridge.result.recordRef?.id)+'</small></section>';
   }
   return '<section id="academy-question" class="academy-surface" '+questionAttrs(q)+'>'+

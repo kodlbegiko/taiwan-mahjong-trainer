@@ -1,7 +1,7 @@
 /* Offline-first, atomic shell for GitHub Pages root or /repo/ deployments.
  * IMPORTANT: change CACHE_VERSION whenever any precached file changes.
  * The install event only succeeds if the entire listed release is cached. */
-const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-ac5a5acff07c50e5';
+const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-7caaf10e168684ae';
 const SHELL_CACHE = `tmt-shell-${CACHE_VERSION}`;
 const BASE = new URL('./', self.location.href);
 const SHELL = [
@@ -117,6 +117,8 @@ const SHELL = [
   './src/tiles.js',
   './src/training/diagnostic-bank.js',
   './src/training/exercises.js',
+  './src/training/mistake-drills.js',
+  './src/training/mistake-types.js',
   './src/training/progress.js',
   './src/training/random.js',
   './src/training/records.js',

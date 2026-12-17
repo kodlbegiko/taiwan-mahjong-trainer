@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createExercise,replayExercise} from '../src/training/exercises.js';
+import {nextMistakeDrill} from '../src/training/mistake-drills.js';
+import {mistakeFocusesFor} from '../src/training/mistake-types.js';
+import {handShapeKey,isDiagnosticReservedHand} from '../src/training/diagnostic-bank.js';
+import {BANK_SPEC} from '../src/academy/catalog.js';
+import {listScenarioQuestionRefs,getScenarioPublicQuestion} from '../src/academy/scenario-scorers.js';
+
+const groups=['higher-shanten','lower-ukeire','missed-winning-tile','false-winning-tile'];
+
+test('all focused drills have a reproducible contrast, are distinct and avoid formal and diagnostic hands',()=>{
+  const formal=new Set(BANK_SPEC.map(s=>handShapeKey(createExercise({
+    seed:s.seed,index:s.index,taskType:s.taskType,level:s.legacyLevel,
+  }).hand)));
+  for(const ref of listScenarioQuestionRefs()){
+    formal.add(handShapeKey(getScenarioPublicQuestion(ref).prompt.legacyHand));
+  }
+  const all=new Set();
+  for(const group of groups){
+    const viewed=new Set();
+    for(let i=0;i<6;i++){
+      const e=nextMistakeDrill(group,viewed);
+      const shape=handShapeKey(e.hand);
+      assert.ok(!viewed.has(shape)&&!formal.has(shape)&&!all.has(shape)&&!isDiagnosticReservedHand(e.hand));
+      all.add(shape);viewed.add(shape);
+      assert.deepEqual(replayExercise(e),e);
+      const best=e.answer.ranking?.[0];
+      if(group==='higher-shanten')assert.ok(e.answer.ranking.some(r=>r.shanten>best.shanten&&r.copies>best.copies));
+      if(group==='lower-ukeire')assert.ok(e.answer.ranking.some(r=>r.shanten===best.shanten&&r.copies<best.copies));
+      if(group==='missed-winning-tile')assert.ok(e.answer.expectedTiles.length>=3);
+      if(group==='false-winning-tile'){
+        const sequences=Array.from({length:27},(_,i)=>i).filter(i=>i%9<7).map(i=>[i,i+1,i+2]);
+        assert.ok(sequences.some(seq=>seq.some(tile=>!e.answer.expectedTiles.includes(tile)&&
+          e.hand.filter(t=>t===tile).length<4&&seq.filter(t=>t!==tile).every(t=>e.hand.includes(t)))));
+      }
+    }
+    assert.equal(nextMistakeDrill(group,viewed),null,'known hands cannot be marketed as unseen');
+  }
+  assert.equal(all.size,24);
+});
+
+test('does not suggest unsupported, scenario, or mismatched explanations',()=>{
+  assert.deepEqual(mistakeFocusesFor(['__proto__','higher-shanten','higher-shanten','missed-winning-tile'],'discard'),
+    ['higher-shanten']);
+  assert.deepEqual(mistakeFocusesFor(['false-winning-tile','missed-winning-tile'],'tenpai'),
+    ['false-winning-tile','missed-winning-tile']);
+  assert.deepEqual(mistakeFocusesFor(['higher-shanten'],'scenario'),[]);
+  assert.equal(nextMistakeDrill('__proto__'),null);
+});

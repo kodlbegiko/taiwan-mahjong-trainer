@@ -57,6 +57,8 @@
           </div>
           <ol class="steps" aria-label="訓練流程"><li id="step-decide" class="is-current" aria-current="step"><span>1</span>觀察並作答</li><li id="step-review"><span>2</span>檢查牌效率</li><li id="step-repeat"><span>3</span>前往下一題</li></ol>
           <div class="instruction"><div><strong>你的手牌</strong><span id="hand-description">摸牌後 17 張 · 點牌立即作答</span></div><span class="hand-count" id="hand-count">17 / 17</span></div>
+          <p id="mistake-focus" class="subheading" hidden></p>
+          <p id="mistake-notice" class="status" role="status" tabindex="-1" hidden></p>
           <div class="table-surface"><div id="hand" class="hand" role="group" aria-label="17 張手牌，選一張捨棄" aria-describedby="hand-help"></div></div>
           <section id="wait-picker" class="wait-picker" aria-label="選擇可胡牌的張數" hidden><h3>選出所有可胡的牌</h3><p>可複選。選好後按「確認聽張」，答題前不顯示解答。</p><div id="wait-options" class="wait-options" role="group" aria-label="34 種牌可複選"></div><div class="wait-actions"><span id="wait-selected" aria-live="polite">已選 0 種</span><button id="submit-waits" type="button" class="primary">確認聽張</button></div></section>
           <p class="hand-help" id="hand-help">何切模式點牌即作答；聽牌題請從下方選出所有可胡的牌。鍵盤 Tab、方向鍵、Home／End 可移動，Enter／空白鍵可作答。</p>
@@ -73,6 +75,9 @@
             <div class="table-scroll" tabindex="0" role="region" aria-label="所有捨牌方案比較表，表格可水平捲動"><table><caption class="sr-only">捨牌候選的向聽數、有效進張種類與理論張數</caption><thead><tr><th scope="col">排序</th><th scope="col">捨牌</th><th scope="col">向聽</th><th scope="col">進張種類</th><th scope="col">理論張數</th></tr></thead><tbody id="rankings"></tbody></table></div>
             <p id="draw-details" class="detail"></p></div>
             <section id="explanation-panel" class="explanation-panel" aria-labelledby="explanation-heading" hidden><span class="eyebrow">TEACHING / 已驗證的拆解資料</span><h4 id="explanation-heading">為什麼這樣選？</h4><div id="explanation-summary"></div><details id="explanation-details"><summary>展開完整拆解、搭子及進階判斷</summary><div id="explanation-advanced"></div></details></section>
+            <section id="mistake-recommendations" class="explanation-panel" aria-labelledby="mistake-recommendations-title" hidden>
+              <h4 id="mistake-recommendations-title">換一副牌，再練這個錯因</h4><div id="mistake-buttons" class="button-row"></div>
+            </section>
             <div class="result-footer"><button id="next-bottom" class="primary" type="button">繼續下一題 <span aria-hidden="true">→</span></button></div>
           </section>
         </section>

@@ -232,6 +232,19 @@ root?.addEventListener('click',event=>{
       bridge.startLesson(bridge.selectedLessonId);
     } else if(action==='return-lesson'){
       bridge.question=null;bridge.phase='idle';bridge.error=null;
+    } else if(action==='practice-mistake'){
+      const detail={errorType:btn.dataset.error};
+      const request=new CustomEvent('academy:practice-mistake',{detail,cancelable:true});
+      if(window.dispatchEvent(request)){
+        bridge.error=detail.message??'補練暫時無法開啟；原作答保留。';
+        render();return;
+      }
+      show('training',false);
+      document.querySelector('#practice')?.scrollIntoView({block:'start'});
+      const selector=document.querySelector('#wait-picker').hidden
+        ? '#hand button[data-tile]' : '#wait-options button:not(:disabled)';
+      document.querySelector(selector)?.focus();
+      return;
     } else if(action==='review-scenario'){
       bridge.startScenario(btn.dataset.lesson,{questionRef:{questionId:btn.dataset.question,questionVersion:btn.dataset.version}});
       show('lessons');return;
