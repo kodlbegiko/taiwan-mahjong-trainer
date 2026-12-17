@@ -208,6 +208,8 @@
 **重播**：questionId 單獨不是種子，題目完整快照需存 `questionVersion`、`ruleRef`、`generator.seed/index/version`、對應 `source.snapshotRef`；相同輸入應生成同一題／同一答案，若 engine 版本變更仍能依原版本檢驗；缺舊版本只能顯示 frozen historical snapshot 並標「無法重算」，不能靜默升級。
 
 
+**答後結構牌效明細（可選）**：正式結構題的 `GradingResult.explanation.extensions["academy.structural-feedback"]` 為版本 1；不是新評分來源，不寫入歷史原始紀錄。何切為 `{version:1,kind:"discard",selected,comparison}`，方案資料為 `{tile,shanten,copies,draws:[{tile,copies}]}`；答對（含並列）時 `comparison` 為 `null`，否則提供一個正式並列最佳方案。聽張為 `{version:1,kind:"wait",correct,missed,extra}`，選對與漏選都是 `[{tile,copies}]`，誤選是牌碼陣列。張數沿用 canonical v3 結果，只表示已知資訊扣除後的理論剩餘。只從正式答後結果呈現；不得加入 `QuestionPublic` 或當作實際牌牆機率。
+
 ### AcademyDecisionRecord — owner: Learning Academy grading + Adaptive storage adapter，V1，visibility: private-to-user
 
 **必要的情境題新紀錄類型**：既有 `createDecisionRecord` / `validateDecisionRecord` v3 的 `Exercise.taskType` 只接受 `discard`、`tenpai`、`multi_wait`，且只接受現行結構 `ruleVersion/scoringVersion`。**絕不能傳入 `scenario` 假裝能通過 v3 驗證**。情境題若有可信 scorer，須由獨立的 `createAcademyDecisionRecord` / `validateAcademyDecisionRecord` 與新 sidecar 實作，未實作前一律 `unscorable`，不計入學習閉環。

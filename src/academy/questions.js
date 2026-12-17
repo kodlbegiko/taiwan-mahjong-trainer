@@ -61,7 +61,7 @@ function normalizeChoice(q,choice) {
 function explain(q,exercise,record,choice) {
   const name=tileLabel;
   const exact=['五面子一將眼結構','正式 v3 Exercise 評分及 seed 重播'];
-  let answerSummary,primaryReason,alternatives;
+  let answerSummary,primaryReason,alternatives,breakdown;
   if(q.taskType==='discard') {
     const best=exercise.answer.ranking[0];
     const picked=exercise.answer.ranking.find(x=>x.tile===choice);
@@ -73,6 +73,10 @@ function explain(q,exercise,record,choice) {
       reason:x.shanten>best.shanten?'向聽高於最優解':
         x.copies<best.copies?'向聽相同，但有效進張較少':'與最佳選項同分'
     }));
+    const describe=({tile,shanten,draws,copies})=>({tile,shanten,copies,
+      draws:draws.map(({tile,count})=>({tile,copies:count}))});
+    breakdown={version:1,kind:'discard',selected:describe(picked),
+      comparison:record.grade==='perfect'?null:describe(best)};
     exact.push('捨牌後精確向聽數','扣除本張捨牌的有效進張副本數');
   } else {
     const winning=exercise.answer.winningTiles;
@@ -84,6 +88,11 @@ function explain(q,exercise,record,choice) {
       tile,label:name(tile),copies:winning.find(x=>x.tile===tile)?.copies??0,
       reason:expected.includes(tile)?'可完成合法五面子一將眼':'加入後仍不能完成合法五面子一將眼'
     }));
+    const missed=new Set(record.answerMetadata.missedTiles);
+    const bySelection=(wasMissed)=>winning.filter(x=>missed.has(x.tile)===wasMissed)
+      .map(({tile,copies})=>({tile,copies}));
+    breakdown={version:1,kind:'wait',correct:bySelection(false),missed:bySelection(true),
+      extra:[...record.answerMetadata.extraTiles]};
     exact.push('全部剩餘聽張及已知可用副本數');
   }
   const concepts={
@@ -105,6 +114,7 @@ function explain(q,exercise,record,choice) {
       '吃碰槓、補花與地方桌規需由後續 Rules Engine 另行驗證。'
     ],
     correctnessBasis:'exact',
+    extensions:{'academy.structural-feedback':breakdown},
     evidence:{sourceKind:'legacy-exercise-v3',exerciseId:exercise.id,
       ruleVersion:exercise.ruleVersion,scoringVersion:exercise.answerRules.version}
   };

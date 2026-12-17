@@ -12,6 +12,7 @@ import {BANK_SPEC} from '../../src/academy/catalog.js';
 import {createDecisionRecord,validateDecisionRecord} from '../../src/training/records.js';
 import {createExercise,replayExercise} from '../../src/training/exercises.js';
 import {tileLabel} from '../../src/tiles.js';
+import {renderLiveAcademy} from '../../src/academy-ui/academy-live.js';
 import {readFileSync} from 'node:fs';
 const ref=id=>({questionId:id,questionVersion:'1.0.0'});
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -159,4 +160,59 @@ test('non-perfect answers use canonical partial-credit rules and explain wrong a
    }
  }
  assert.ok(nonPerfect>=10,'Need actually exercise non-perfect canonical grading paths');
+});
+
+const feedbackKey='academy.structural-feedback';
+const feedback=g=>g.explanation.extensions[feedbackKey];
+
+test('structural feedback on all published hand shapes matches formal records',()=>{
+ for(const s of BANK_SPEC){
+   const r=ref(s.questionId);
+   const ex=getCanonicalExercise(s.questionId);
+   assert.equal(JSON.stringify(toPublicQuestion(r)).includes(feedbackKey),false);
+   if(s.taskType==='discard'){
+     const best=ex.answer.ranking[0];
+     const picked=ex.answer.ranking.find(row=>!ex.answer.optimalTiles.includes(row.tile));
+     const detail=({tile,shanten,copies,draws})=>({tile,shanten,copies,
+       draws:draws.map(({tile,count})=>({tile,copies:count}))});
+     if(picked){
+       assert.deepEqual(feedback(gradeAcademyQuestion(r,picked.tile)),{
+         version:1,kind:'discard',selected:detail(picked),comparison:detail(best),
+       });
+     }
+     for(const tile of ex.answer.optimalTiles){
+       const g=gradeAcademyQuestion(r,tile);
+       assert.equal(g.grade,'perfect');
+       assert.equal(feedback(g).comparison,null);
+     }
+   }else{
+     const [first,...rest]=ex.answer.winningTiles;
+     const falseTile=toPublicQuestion(r).prompt.options.map(Number)
+       .find(tile=>!ex.answer.expectedTiles.includes(tile));
+     const g=gradeAcademyQuestion(r,[first.tile,falseTile]);
+     assert.deepEqual(feedback(g),{version:1,kind:'wait',correct:[first],missed:rest,extra:[falseTile]});
+     assert.equal(feedback(gradeAcademyQuestion(r,[])).missed.length,ex.answer.expectedTiles.length);
+     assert.deepEqual(feedback(gradeAcademyQuestion(r,ex.answer.expectedTiles)).extra,[]);
+   }
+ }
+});
+
+test('live renderer presents exact breakdown only after canonical grading',()=>{
+ const r=ref('academy-q-001'), raw=toPublicQuestion(r);
+ const question={...raw,prompt:{...raw.prompt,options:raw.prompt.options.map(Number)}};
+ const b={lessons:[getLessonPublic('academy-l1-01')],progress:()=>({completed:0,total:5}),
+   canStart:()=>true,phase:'answering',choice:[4],question};
+ assert.doesNotMatch(renderLiveAcademy('lessons',{status:'ready',bridge:b}),/data-structural-feedback|比較捨牌後/);
+ const gradingResult=gradeAcademyQuestion(r,4);
+ assert.equal(gradingResult.errorTypeIds[0],'higher-shanten');
+ const diff=feedback(gradingResult);
+ assert.ok(diff.selected.copies>diff.comparison.copies);
+ const html=renderLiveAcademy('lessons',{status:'ready',bridge:{...b,phase:'saved',result:{gradingResult}}});
+ assert.match(html,/data-structural-feedback="discard"/);
+ assert.ok(html.includes('<th scope="row">你的選擇</th>'));
+ assert.match(html,/最佳方案之一/);
+ assert.match(html,/不等於實際牌牆機率/);
+ const stale=clone(gradingResult);
+ stale.explanation.extensions[feedbackKey].version=99;
+ assert.doesNotMatch(renderLiveAcademy('lessons',{status:'ready',bridge:{...b,phase:'saved',result:{gradingResult:stale}}}),/data-structural-feedback/);
 });

@@ -9,6 +9,31 @@ const head=(name,description)=>'<header class="academy-page-head"><p class="acad
 const reason=(e)=>'<div class="academy-alert" role="status" aria-live="polite">'+escapeHTML(e)+'</div>';
 const questionAttrs=q=>'data-lesson-id="'+escapeHTML(q.lessonRef?.lessonId??'')+'"';
 const refKey=x=>x.questionId+'@'+x.questionVersion;
+const nameTile=tile=>escapeHTML(tileAccessibleName(tile));
+const names=(tiles)=>tiles.map(nameTile).join('、')||'無';
+const withCopies=(rows)=>rows.map(({tile,copies})=>nameTile(tile)+' × '+escapeHTML(copies)).join('、')||'無';
+
+// Uses only server/domain GradingResult data after submission, not scorer logic.
+function structuralFeedback(grading,taskType){
+  const b=grading.explanation?.extensions?.['academy.structural-feedback'];
+  if(grading.status!=='graded'||b?.version!==1)return '';
+  if(taskType==='discard'&&b.kind==='discard'){
+    const row=(label,item)=>'<tr><th scope="row">'+label+'</th><td>'+nameTile(item.tile)+
+      '</td><td>'+escapeHTML(item.shanten)+'</td><td>'+escapeHTML(item.copies)+'</td><td>'+withCopies(item.draws)+'</td></tr>';
+    return '<section data-structural-feedback="discard"><h4>比較捨牌後的有效進張</h4>'+
+      '<div class="table-scroll" role="region" aria-label="捨牌及有效進張比較" tabindex="0">'+
+      '<table><thead><tr><th scope="col">捨牌方案</th><th scope="col">牌</th><th scope="col">向聽</th>'+
+      '<th scope="col">理論張數</th><th scope="col">進張明細</th></tr></thead><tbody>'+
+      row('你的選擇',b.selected)+(b.comparison?row('最佳方案之一',b.comparison):'')+
+      '</tbody></table></div><p class="academy-caption">先比向聽，再比有效進張張數。張數已扣手牌、題目明牌與這次捨出的那一張，不等於實際牌牆機率。</p></section>';
+  }
+  if((taskType==='tenpai'||taskType==='multi_wait')&&b.kind==='wait'){
+    return '<section data-structural-feedback="wait"><h4>核對你找到的聽張</h4><ul>'+
+      '<li>選對：'+withCopies(b.correct)+'</li><li>漏選：'+withCopies(b.missed)+'</li>'+
+      '<li>誤選：'+names(b.extra)+'</li></ul><p class="academy-caption">數字是扣除手牌和題目明牌後的理論剩餘張數。</p></section>';
+  }
+  return '';
+}
 function chooseQuestion(bridge){
   const q=bridge.question;
   if(!q) return '';
@@ -34,6 +59,7 @@ function chooseQuestion(bridge){
       +'<p><strong>評分 '+pct(g.score)+'</strong> · '+escapeHTML(g.scoringVersion??'')+'</p>'
       +(ex.answerSummary?'<p>'+escapeHTML(ex.answerSummary)+'</p>':'')
       +(ex.primaryReason?'<p>'+escapeHTML(ex.primaryReason)+'</p>':'')
+      +structuralFeedback(g,q.taskType)
       +(Array.isArray(ex.commonMisconceptions)&&ex.commonMisconceptions.length?
         '<h4>解題提醒</h4><ul>'+ex.commonMisconceptions.map(x=>'<li>'+escapeHTML(x)+'</li>').join('')+'</ul>':'')
       +'<small>RecordRef：'+escapeHTML(bridge.result.recordRef?.kind)+' / '+escapeHTML(bridge.result.recordRef?.id)+'</small></section>';
@@ -43,7 +69,8 @@ function chooseQuestion(bridge){
     +'<p>'+escapeHTML(q.instructionsZhTW??(isDiscard?'請選擇捨牌':'選出全部胡牌張'))+'</p>'
     +'<p class="academy-caption">QuestionPublic · 僅顯示玩家可見牌張；作答前不顯示答案或正確性</p>'
     +'<h3>手牌 '+q.prompt.legacyHand.length+' 張</h3><div class="academy-live-hand" role="group" aria-label="公開手牌">'+hand+'</div>'
-    +(scenario?'<p>固定面子 '+q.prompt.playerView.self.melds.length+' 組；已知明牌：</p><div class="academy-live-hand">'+q.prompt.visibleTiles.map(tileFaceMarkup).join('')+'</div>':'')
+    +(scenario?'<p>固定面子 '+q.prompt.playerView.self.melds.length+' 組；已知明牌：</p><div class="academy-live-hand">'+q.prompt.visibleTiles.map(tileFaceMarkup).join('')+'</div>':
+      q.prompt.visibleTiles?.length?'<p>已知明牌：'+names(q.prompt.visibleTiles)+'</p>':'')
     +'<h3>'+(scenario?'選擇合法動作':isDiscard?'選一張棄牌':'從 34 種牌中選出所有胡牌張')+'</h3><div class="academy-choice-grid" role="group" aria-label="合法作答選項">'+options+'</div>'
     +'<p id="academy-selected" aria-live="polite">已選 '+selected.size+(scenario?' 個動作':' 種牌')+(selected.size?'：'+escapeHTML(bridge.choice.map(x=>scenario?q.prompt.optionLabels[x]:tileAccessibleName(x)).join('、')):'')+'</p>'
     +(waiting?button('確認送出正式評分','submit',(isDiscard||scenario)&&!bridge.choice.length?'disabled':'','primary'):'')
