@@ -1,4 +1,6 @@
-import {getAcademySnapshot, getScenarioLayoutFixture, ACADEMY_LESSONS, TASK_NAMES, ERROR_NAMES} from './public-facade.js';
+import {getAcademySnapshot, readLegacyArchive, getScenarioLayoutFixture, ACADEMY_LESSONS, TASK_NAMES, ERROR_NAMES} from './public-facade.js';
+import {createStructuralDiagnostic, DIAGNOSTIC_STORAGE_KEY} from '../academy/structural-diagnostic.js';
+import {renderStructuralDiagnostic} from './diagnostic-view.js';
 import {projectScenarioForUI, renderTileStrip} from './scenario.js';
 import {loadAcademyBridge} from './academy-bridge.js';
 import {renderLiveAcademy} from './academy-live.js';
@@ -18,6 +20,16 @@ let page = new URLSearchParams(window.location.search).get('academy') === 'train
 let lessonId = ACADEMY_LESSONS[0].id;
 let academyLoad = {status:'loading',reason:'正在檢查正式來源…'};
 const officialPages = new Set(['today','lessons','growth']);
+let diagnosticChoice=[];
+let diagnosticError='';
+const diagnostic=()=>createStructuralDiagnostic(storage(),{
+  hasExposedExercise(isReserved){
+    const loaded=readLegacyArchive(storage());
+    if(loaded.status==='error'||loaded.status==='unavailable')throw new Error('既有練習紀錄無法檢查，暫不開始比較');
+    return loaded.archive.exercises.some(e=>isReserved(e.hand))||
+      loaded.archive.records.some(r=>isReserved(r.exerciseSnapshot.hand));
+  },
+});
 
 function storage() { try { return window.localStorage; } catch { return null; } }
 function snapshot() { return getAcademySnapshot(storage()); }
@@ -71,6 +83,8 @@ function todayView(data) {
 function trainingView() {
   return title('牌效率學院','V0.2 / CANONICAL TRAINING',
     '下方沿用原本三題型、正式評分、可解說的歷史紀錄及匯出機制。請從訓練模式選題。')
+    +'<section class="academy-surface"><h2>牌效率前後測</h2><p>用兩組不同題找出還想練的地方；不用做同一題證明自己會了。</p>'+
+    actionButton('開啟獨立前後測','page','data-page="diagnostic"','secondary')+'</section>'
     +'<div class="academy-course-grid">'+ACADEMY_LESSONS.map((l,i)=>'<article class="academy-course-card"><span class="academy-tag">0'+(i+1)+' · '+safe(l.level)+'</span><h2>'+safe(TASK_NAMES[l.mode])+'</h2><p>'+safe(l.objectives[0])+'</p>'
       +actionButton('進入'+TASK_NAMES[l.mode],'launch','data-task="'+safe(l.mode)+'"','secondary')+'</article>').join('')+'</div>';
 }
@@ -129,12 +143,17 @@ function render() {
   if(!root || !nav) return;
   document.body.dataset.academyPage = page;
   renderNavigation();
-  const data = snapshot();
+  if(page==='diagnostic'){
+    try{root.innerHTML=renderStructuralDiagnostic(diagnostic().view(),diagnosticChoice,diagnosticError);}
+    catch{root.innerHTML=renderStructuralDiagnostic(null,[],'本機測驗紀錄無法讀取，原始資料未更動。');}
+    return;
+  }
   root.innerHTML = officialPages.has(page)?renderLiveAcademy(page,academyLoad)
     :page==='training'?trainingView():page==='strategy'?strategyView():simulationView();
 }
 function show(next, focus=true) {
-  if (!PAGES.some(p=>p[0]===next)) return;
+  if (next!=='diagnostic'&&!PAGES.some(p=>p[0]===next)) return;
+  diagnosticChoice=[];diagnosticError='';
   page=next; render();
   if (focus) {
     document.querySelector('#academy-page-heading')?.focus({preventScroll:true});
@@ -158,6 +177,31 @@ root?.addEventListener('click',event=>{
   if(button.dataset.action==='lesson') {lessonId=button.dataset.id;show('lessons',false);}
   if(button.dataset.action==='launch') launch(button.dataset.task,button.dataset.id?decodeURIComponent(button.dataset.id):null);
   if(button.dataset.action==='review') launch(button.dataset.task,decodeURIComponent(button.dataset.id));
+});
+
+root?.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-diagnostic-action]');
+  if(page!=='diagnostic'||!button)return;
+  const action=button.dataset.diagnosticAction;
+  diagnosticError='';
+  try{
+    const handle=diagnostic(),view=handle.view();
+    if(action==='start')handle.start(button.dataset.phase);
+    if(action==='pick'&&view.question){
+      const tile=Number(button.dataset.tile);
+      if(!view.question.options.includes(tile))return;
+      diagnosticChoice=view.question.taskType==='discard'?[tile]:diagnosticChoice.includes(tile)?
+        diagnosticChoice.filter(x=>x!==tile):[...diagnosticChoice,tile];
+    }
+    if(action==='submit'){
+      if(!view.question)return;
+      handle.answer(button.dataset.question,view.question.taskType==='discard'?diagnosticChoice[0]:diagnosticChoice);
+    }
+    if(action!=='pick')diagnosticChoice=[];
+  }catch(error){diagnosticError=error.message;}
+  render();
+  if(action==='pick')root.querySelector('[data-diagnostic-action="pick"][data-tile="'+Number(button.dataset.tile)+'"]')?.focus();
+  else root.querySelector('#diagnostic-focus')?.focus();
 });
 
 root?.addEventListener('click',event=>{
@@ -217,6 +261,7 @@ loadAcademyBridge(storage()).then(result=>{
 
 window.addEventListener('academy:legacy-changed',()=>render());
 window.addEventListener('storage',event=>{
+  if(event.key===DIAGNOSTIC_STORAGE_KEY&&page==='diagnostic'){diagnosticChoice=[];render();}
   if(['tw-mahjong-trainer:archive:v3','tw-mahjong-trainer:archive:v2','tw-mahjong-trainer:session:v1'].includes(event.key)) render();
 });
 if(root&&nav) render();

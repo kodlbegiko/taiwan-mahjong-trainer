@@ -1,7 +1,7 @@
 /* Offline-first, atomic shell for GitHub Pages root or /repo/ deployments.
  * IMPORTANT: change CACHE_VERSION whenever any precached file changes.
  * The install event only succeeds if the entire listed release is cached. */
-const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-1d53134d04f614b1';
+const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-9a6f169dc327df37';
 const SHELL_CACHE = `tmt-shell-${CACHE_VERSION}`;
 const BASE = new URL('./', self.location.href);
 const SHELL = [
@@ -46,6 +46,7 @@ const SHELL = [
   // BEGIN GENERATED RUNTIME JS (node scripts/runtime-precache.mjs --write)
   './src/academy-ui/academy-bridge.js',
   './src/academy-ui/academy-live.js',
+  './src/academy-ui/diagnostic-view.js',
   './src/academy-ui/main.js',
   './src/academy-ui/public-facade.js',
   './src/academy-ui/scenario.js',
@@ -59,6 +60,7 @@ const SHELL = [
   './src/academy/registry.js',
   './src/academy/scenario-bank-v1.js',
   './src/academy/scenario-scorers.js',
+  './src/academy/structural-diagnostic.js',
   './src/adaptive/ability.js',
   './src/adaptive/core.js',
   './src/adaptive/daily-training.js',
@@ -113,6 +115,7 @@ const SHELL = [
   './src/table-ui/view.js',
   './src/tile-visuals.js',
   './src/tiles.js',
+  './src/training/diagnostic-bank.js',
   './src/training/exercises.js',
   './src/training/progress.js',
   './src/training/random.js',
