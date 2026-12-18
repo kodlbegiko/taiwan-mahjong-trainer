@@ -58,6 +58,7 @@
           <ol class="steps" aria-label="訓練流程"><li id="step-decide" class="is-current" aria-current="step"><span>1</span>觀察並作答</li><li id="step-review"><span>2</span>檢查牌效率</li><li id="step-repeat"><span>3</span>前往下一題</li></ol>
           <div class="instruction"><div><strong>你的手牌</strong><span id="hand-description">摸牌後 17 張 · 點牌立即作答</span></div><span class="hand-count" id="hand-count">17 / 17</span></div>
           <p id="mistake-focus" class="subheading" hidden></p>
+          <p id="known-visible-tiles" class="instruction" hidden></p>
           <p id="mistake-notice" class="status" role="status" tabindex="-1" hidden></p>
           <div class="table-surface"><div id="hand" class="hand" role="group" aria-label="17 張手牌，選一張捨棄" aria-describedby="hand-help"></div></div>
           <section id="wait-picker" class="wait-picker" aria-label="選擇可胡牌的張數" hidden><h3>選出所有可胡的牌</h3><p>可複選。選好後按「確認聽張」，答題前不顯示解答。</p><div id="wait-options" class="wait-options" role="group" aria-label="34 種牌可複選"></div><div class="wait-actions"><span id="wait-selected" aria-live="polite">已選 0 種</span><button id="submit-waits" type="button" class="primary">確認聽張</button></div></section>
@@ -71,6 +72,15 @@
             </div>
             <section id="wait-answer" class="wait-answer" hidden><h4>聽張核對</h4><p id="wait-grade"></p><p id="wait-expected"></p><p id="wait-chosen"></p><p id="wait-diff"></p><div id="wait-proof-host"></div></section>
             <p id="feedback" class="feedback"></p>
+            <section id="visible-impact" class="explanation-panel" aria-labelledby="visible-impact-heading" hidden>
+              <h4 id="visible-impact-heading">公開牌怎麼改變最佳捨牌？</h4>
+              <p id="visible-best"></p><p>同一副手牌，比向聽後再看剩餘有效進張；這不是實際牌牆或放槍機率。</p>
+              <div class="table-scroll" role="region" aria-label="公開牌計入前後的牌效比較" tabindex="0">
+                <table><thead><tr><th scope="col">捨牌</th><th scope="col">向聽</th><th scope="col">不扣公開牌</th><th scope="col">扣公開牌</th><th scope="col">少了哪些進張</th></tr></thead>
+                  <tbody id="visible-impact-rows"></tbody></table>
+              </div>
+              <button type="button" class="secondary" id="next-visible-discard" hidden>再做一副公開牌何切</button>
+            </section>
             <div id="discard-rankings"><div class="table-heading"><h4>全部捨牌方案</h4><span>依向聽 → 理論張數 → 進張種類排序</span></div>
             <div class="table-scroll" tabindex="0" role="region" aria-label="所有捨牌方案比較表，表格可水平捲動"><table><caption class="sr-only">捨牌候選的向聽數、有效進張種類與理論張數</caption><thead><tr><th scope="col">排序</th><th scope="col">捨牌</th><th scope="col">向聽</th><th scope="col">進張種類</th><th scope="col">理論張數</th></tr></thead><tbody id="rankings"></tbody></table></div>
             <p id="draw-details" class="detail"></p></div>

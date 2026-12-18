@@ -22,6 +22,7 @@ let academyLoad = {status:'loading',reason:'正在檢查正式來源…'};
 const officialPages = new Set(['today','lessons','growth']);
 let diagnosticChoice=[];
 let diagnosticError='';
+let visibleDrillNotice='';
 const diagnostic=()=>createStructuralDiagnostic(storage(),{
   hasExposedExercise(isReserved){
     const loaded=readLegacyArchive(storage());
@@ -85,6 +86,9 @@ function trainingView() {
     '下方沿用原本三題型、正式評分、可解說的歷史紀錄及匯出機制。請從訓練模式選題。')
     +'<section class="academy-surface"><h2>牌效率前後測</h2><p>用兩組不同題找出還想練的地方；不用做同一題證明自己會了。</p>'+
     actionButton('開啟獨立前後測','page','data-page="diagnostic"','secondary')+'</section>'
+    +'<section class="academy-surface"><h2>看公開牌再何切</h2><p>用已出現的牌重新比較剩幾張有效進張。</p>'
+    +actionButton('開始公開牌何切','visible-discard','','secondary')
+    +(visibleDrillNotice?'<p id="visible-drill-notice" tabindex="-1" role="status">'+safe(visibleDrillNotice)+'</p>':'')+'</section>'
     +'<div class="academy-course-grid">'+ACADEMY_LESSONS.map((l,i)=>'<article class="academy-course-card"><span class="academy-tag">0'+(i+1)+' · '+safe(l.level)+'</span><h2>'+safe(TASK_NAMES[l.mode])+'</h2><p>'+safe(l.objectives[0])+'</p>'
       +actionButton('進入'+TASK_NAMES[l.mode],'launch','data-task="'+safe(l.mode)+'"','secondary')+'</article>').join('')+'</div>';
 }
@@ -153,7 +157,7 @@ function render() {
 }
 function show(next, focus=true) {
   if (next!=='diagnostic'&&!PAGES.some(p=>p[0]===next)) return;
-  diagnosticChoice=[];diagnosticError='';
+  diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';
   page=next; render();
   if (focus) {
     document.querySelector('#academy-page-heading')?.focus({preventScroll:true});
@@ -177,6 +181,19 @@ root?.addEventListener('click',event=>{
   if(button.dataset.action==='lesson') {lessonId=button.dataset.id;show('lessons',false);}
   if(button.dataset.action==='launch') launch(button.dataset.task,button.dataset.id?decodeURIComponent(button.dataset.id):null);
   if(button.dataset.action==='review') launch(button.dataset.task,decodeURIComponent(button.dataset.id));
+  if(button.dataset.action==='visible-discard'){
+    const detail={};
+    const request=new CustomEvent('academy:practice-visible-discard',{detail,cancelable:true});
+    if(window.dispatchEvent(request)){
+      visibleDrillNotice=detail.message??'公開牌何切暫時無法開啟。';
+      render();
+      root.querySelector('#visible-drill-notice')?.focus();
+    }else{
+      if(visibleDrillNotice){visibleDrillNotice='';render();}
+      document.querySelector('#practice')?.scrollIntoView({block:'start'});
+      document.querySelector('#hand button[data-tile]')?.focus({preventScroll:true});
+    }
+  }
 });
 
 root?.addEventListener('click',event=>{
