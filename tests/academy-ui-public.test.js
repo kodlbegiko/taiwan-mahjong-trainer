@@ -102,15 +102,17 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
   const first=[5,1,0,8], means=[0.4,1,null,0.875], repeat=[3,5,0,2], repeats=[2/3,1,null,1];
   const rows=skills.map((s,i)=>({tagId:s.tagId,attempts:s.attempts,observedMean:s.meanScore,
     firstPracticeAttempts:first[i],firstPracticeMean:means[i],repeatedPracticeAttempts:repeat[i],repeatedPracticeMean:repeats[i],
+    guidedPracticeAttempts:0,legacyUnclearPracticeAttempts:0,
     uniqueQuestionCount:first[i],status:['practice-priority','insufficient-evidence','unobserved','observed-high-score'][i]}));
   const skillBreakdown=skills.map((s,i)=>({tagId:s.tagId,practiceAttempts:s.attempts,
     eligiblePracticeAttempts:s.attempts,assessmentAttempts:0,firstPracticeAttempts:first[i],
+    guidedPracticeAttempts:0,legacyUnclearPracticeAttempts:0,
     firstPracticeScoreSum:means[i]*first[i],repeatedPracticeAttempts:repeat[i],repeatedPracticeScoreSum:repeats[i]*repeat[i]}));
   const dashboard={durable:true,pendingRecovery:{remaining:0,results:[]},
     profile:{updatedAt:at,calibrationStatus:'uncalibrated',skills,
-      evidenceBreakdown:{practiceExposureVersion:'shape-first-practice/1.0.0',skillBreakdown}},
+      evidenceBreakdown:{practiceExposureVersion:'shape-first-practice/2.0.0',skillBreakdown}},
     recommendation:{generatedAsOf:at,calibrationStatus:'uncalibrated',skillDiagnostics:rows,
-      diagnosticPolicy:{version:'first-practice-priority/2.0.0',minFirstAttempts:5,practiceScoreThreshold:0.8,calibratedMastery:false}}};
+      diagnosticPolicy:{version:'first-practice-priority/3.0.0',minFirstAttempts:5,practiceScoreThreshold:0.8,calibratedMastery:false,separatesAppGuidance:true}}};
   const html=renderSkillDiagnostics(dashboard);
   for(const text of ['優先練習','證據不足','尚未評估','首答表現良好','40%','100%','未經真人校準'])
     assert.ok(html.includes(text),text);
@@ -134,6 +136,19 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
   assert.deepEqual([...renderSkillDiagnostics(overlapping).matchAll(/data-live-action="practice-skill" data-error="([^"]+)"/g)].map(m=>m[1]),
     ['higher-shanten','lower-ukeire']);
   assert.doesNotMatch(renderSkillDiagnostics(dashboard,{practiceNotice:'<untrusted>'}),/<untrusted>/);
+  const withCues=structuredClone(dashboard);
+  withCues.profile.skills[0].attempts=10;
+  Object.assign(withCues.profile.evidenceBreakdown.skillBreakdown[0],{
+    practiceAttempts:10,guidedPracticeAttempts:1,legacyUnclearPracticeAttempts:1,
+  });
+  Object.assign(withCues.recommendation.skillDiagnostics[0],{
+    attempts:10,guidedPracticeAttempts:1,legacyUnclearPracticeAttempts:1,
+  });
+  const cueHTML=renderSkillDiagnostics(withCues);
+  assert.match(cueHTML,/有提示 1 次；舊補練提示狀態不明 1 次/);
+  withCues.recommendation.skillDiagnostics[0].guidedPracticeAttempts=2;
+  assert.match(renderSkillDiagnostics(withCues),/data-skill-diagnostics="unavailable"/);
+
   for(const mutate of [
     d=>{delete d.recommendation;},d=>{d.durable=false;},d=>{d.pendingRecovery={remaining:1,results:[{recovered:false}]};},
     d=>{d.pendingRecovery=null;},d=>{d.pendingRecovery={remaining:0,results:[{recovered:false}]};},

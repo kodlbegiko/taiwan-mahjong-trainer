@@ -1,8 +1,11 @@
 import {toCounts} from '../tiles.js';
+import {isMistakeDrillExercise} from '../training/mistake-drills.js';
+import {isVisibleDiscardDrillExercise} from '../training/visible-discard.js';
 
-export const PRACTICE_EXPOSURE_VERSION='shape-first-practice/1.0.0';
+export const PRACTICE_EXPOSURE_VERSION='shape-first-practice/2.0.0';
 export const PRACTICE_DIAGNOSTIC_POLICY=Object.freeze({
-  version:'first-practice-priority/2.0.0',minFirstAttempts:5,practiceScoreThreshold:0.8,calibratedMastery:false,
+  version:'first-practice-priority/3.0.0',minFirstAttempts:5,practiceScoreThreshold:0.8,calibratedMastery:false,
+  separatesAppGuidance:true,
 });
 
 function signatures(hand,visible){
@@ -26,17 +29,29 @@ export function practiceExposureKey(kind,record){
   return JSON.stringify([kind,e.ruleVersion,family,signatures(e.hand,e.visibleTiles)]);
 }
 
+// Old fixed-bank records contain both pre-answer presentations but no flag.
+// Preserve their scores and exposure; do not guess which of them was guided.
+export function practiceCueCategory(kind,record){
+  if(kind!=='legacy-v3')return 'ordinary';
+  if(record.practiceCue==='shown')return 'guided';
+  if(record.practiceCue==='not-shown')return 'ordinary';
+  return isMistakeDrillExercise(record.exerciseSnapshot)||isVisibleDiscardDrillExercise(record.exerciseSnapshot)
+    ?'legacy-unclear':'ordinary';
+}
+
 export function summarizePracticePartition(evidence,attempts){
   if(!evidence)return null;
   const {firstPracticeAttempts:first,repeatedPracticeAttempts:repeat,practiceAttempts:practice,
     eligiblePracticeAttempts:eligible,assessmentAttempts:assessment,
+    guidedPracticeAttempts:guided,legacyUnclearPracticeAttempts:unclear,
     firstPracticeScoreSum:fs,repeatedPracticeScoreSum:rs}=evidence;
-  if(![first,repeat,practice,eligible,assessment,attempts].every(n=>Number.isSafeInteger(n)&&n>=0)||
-    first+repeat!==eligible||eligible>practice||practice+assessment!==attempts||
+  if(![first,repeat,practice,eligible,assessment,guided,unclear,attempts].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    first+repeat!==eligible||eligible+guided+unclear>practice||practice+assessment!==attempts||
     !Number.isFinite(fs)||fs<0||fs>first+1e-9||(!first&&fs!==0)||
     !Number.isFinite(rs)||rs<0||rs>repeat+1e-9||(!repeat&&rs!==0))return null;
   return {
     firstPracticeAttempts:first,firstPracticeMean:first?Math.min(1,fs/first):null,
+    guidedPracticeAttempts:guided,legacyUnclearPracticeAttempts:unclear,
     repeatedPracticeAttempts:repeat,repeatedPracticeMean:repeat?Math.min(1,rs/repeat):null,
   };
 }

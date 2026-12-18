@@ -190,6 +190,7 @@ export function getTodayRecommendation(profile, reviewPlan, asOf) {
     const partition=newEvidence?summarizePracticePartition(evidence,skill.attempts):null;
     const split=partition??{
       firstPracticeAttempts:null,firstPracticeMean:null,repeatedPracticeAttempts:null,repeatedPracticeMean:null,
+      guidedPracticeAttempts:null,legacyUnclearPracticeAttempts:null,
     };
     return {
       tagId: skill.tagId, attempts: skill.attempts, uniqueQuestionCount, observedMean,

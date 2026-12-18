@@ -6,6 +6,7 @@ import { hashSeed } from './random.js';
 export const RECORD_SCHEMA_VERSION = 3;
 export const LEGACY_RECORD_SCHEMA_VERSION = 2;
 const SCORES = { perfect: 1, acceptable: 0.5, improve: 0 };
+const validPracticeCue = cue => cue === 'shown' || cue === 'not-shown';
 
 function evaluate(exercise, choice) {
   if (exercise.taskType === 'discard') {
@@ -51,12 +52,13 @@ function evaluate(exercise, choice) {
   };
 }
 
-/** Pure function: time, duration, and optional distinct attemptId supplied by caller. */
-export function createDecisionRecord(exercise, choice, { durationMs, timestamp, attemptId } = {}) {
+/** Optional practiceCue describes the app's display, not the scorer or the player. */
+export function createDecisionRecord(exercise, choice, { durationMs, timestamp, attemptId, practiceCue } = {}) {
   validateExercise(exercise, { verifyAnswers: false });
   if (!Number.isFinite(durationMs) || durationMs < 0) throw new RangeError('durationMs 必須是非負毫秒數');
   if (typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp))) throw new TypeError('timestamp 必須是 ISO 日期字串');
   if (attemptId !== undefined && (typeof attemptId !== 'string' || !attemptId)) throw new TypeError('attemptId 無效');
+  if (practiceCue !== undefined && !validPracticeCue(practiceCue)) throw new RangeError('作答的提示標記不支援');
   const selected = Array.isArray(choice) ? [...choice].sort((a, b) => a - b) : choice;
   const result = evaluate(exercise, selected);
   const identity = `${exercise.id}|${timestamp}|${durationMs}|${JSON.stringify(selected)}`;
@@ -75,6 +77,7 @@ export function createDecisionRecord(exercise, choice, { durationMs, timestamp, 
     algorithmVersion: exercise.algorithmVersion,
     scoringVersion: exercise.answerRules.version,
     exerciseSnapshot: JSON.parse(JSON.stringify(exercise)),
+    ...(practiceCue === undefined ? {} : { practiceCue }),
   };
 }
 
@@ -82,6 +85,10 @@ export function validateDecisionRecord(record, { verifyAnswers = true } = {}) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new TypeError('DecisionRecord 必須是物件');
   if (![RECORD_SCHEMA_VERSION, LEGACY_RECORD_SCHEMA_VERSION].includes(record.schemaVersion) ||
       typeof record.id !== 'string' || !record.id) throw new RangeError('不支援的 DecisionRecord');
+  if (Object.hasOwn(record, 'practiceCue') &&
+      (record.schemaVersion !== RECORD_SCHEMA_VERSION || !validPracticeCue(record.practiceCue))) {
+    throw new RangeError('作答的提示標記不支援');
+  }
   if (typeof record.timestamp !== 'string' || !Number.isFinite(Date.parse(record.timestamp)) ||
     !Number.isFinite(record.durationMs) || record.durationMs < 0) throw new RangeError('無效紀錄時間');
   if (!['perfect', 'acceptable', 'improve'].includes(record.grade) ||

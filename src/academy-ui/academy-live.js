@@ -124,6 +124,12 @@ const DIAGNOSTIC_LABELS=Object.freeze({
   'practice-priority':'優先練習','observed-high-score':'首答表現良好',
 });
 const skillName=id=>getSkillTag(id)?.labelZhTW??id;
+function cueBreakdown(row){
+  const parts=[];
+  if(row.guidedPracticeAttempts)parts.push('有提示 '+row.guidedPracticeAttempts+' 次');
+  if(row.legacyUnclearPracticeAttempts)parts.push('舊補練提示狀態不明 '+row.legacyUnclearPracticeAttempts+' 次');
+  return parts.length?'<small class="academy-practice-cues">'+parts.join('；')+'</small>':'';
+}
 function skillPracticeOptions(rows,notice){
   const drills=new Map(),unsupported=[];
   for(const row of rows){
@@ -184,10 +190,11 @@ export function renderSkillDiagnostics(dashboard,{compact=false,practiceActions=
   const shown=compact?sorted.slice(0,6):sorted;
   return '<section class="academy-surface" data-skill-diagnostics="verified"><h2>個人化學習診斷</h2>'+
     '<p class="academy-caption">不同牌面首答與同形重練分開看。至少 5 副首答才判讀，低於 80% 提醒優先練習；這是題庫內觀察，未經真人校準。'+
-    '只計題型或課程確定有評的技能；單靠錯因標記不列入。首答只指本機最早記錄，不保證沒在別處看過或沒用提示。</p>'+
+    '有提示與提示狀態不明的舊補練另列，不算入首答或重練；同一牌形之後沒提示也只算重練。'+
+    '只計題型或課程確定有評的技能。首答只指本機最早記錄，不保證沒在別處看過或沒用提示。</p>'+
     (practiceActions?skillPracticeOptions(shown,practiceNotice):'')+
     '<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">不同牌面首答</th><th scope="col">同形重練</th><th scope="col">診斷</th></tr></thead><tbody>'+
-    shown.map(r=>'<tr data-diagnostic-tag="'+escapeHTML(r.tagId)+'" data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(skillName(r.tagId))+
+    shown.map(r=>'<tr data-diagnostic-tag="'+escapeHTML(r.tagId)+'" data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(skillName(r.tagId))+cueBreakdown(r)+
       '</th><td>'+r.firstPracticeAttempts+' 副 · '+(r.firstPracticeMean===null?'—':pct(r.firstPracticeMean))+
       '</td><td>'+r.repeatedPracticeAttempts+' 次 · '+(r.repeatedPracticeMean===null?'—':pct(r.repeatedPracticeMean))+
       '</td><td>'+DIAGNOSTIC_LABELS[r.status]+'</td></tr>').join('')+

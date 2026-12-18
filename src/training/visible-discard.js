@@ -14,6 +14,10 @@ const BANK = [
   [798,"intermediate",[2,2,16,16,16,19,19],"ex3-736af5ab-0"],
 ];
 const cache=new Map();
+const legacyIdentities=new Map(BANK.map(([number,,,id])=>[id,'visible-discard-v1-'+number]));
+export function isVisibleDiscardDrillExercise(exercise){
+  return typeof exercise?.seed==='string'&&legacyIdentities.get(exercise.id)===exercise.seed;
+}
 const bestSet=ranking=>ranking.filter(x=>x.shanten===ranking[0].shanten&&x.copies===ranking[0].copies);
 
 function compareRow(before,after){

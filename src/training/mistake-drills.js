@@ -110,6 +110,11 @@ const BANK={
   ]
 };
 const cache=new Map();
+const legacyIdentities=new Map(Object.entries(BANK).flatMap(([error,cases])=>
+  cases.map(([num,id])=>[id,'mistake-drill-v1-'+error+'-'+num])));
+export function isMistakeDrillExercise(exercise){
+  return typeof exercise?.seed==='string'&&legacyIdentities.get(exercise.id)===exercise.seed;
+}
 
 function hasSequenceDecoy(ex){
   for(let t=0;t<27;t++){

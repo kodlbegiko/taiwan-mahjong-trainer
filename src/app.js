@@ -40,6 +40,7 @@ let installPrompt = null;
 let pendingAcademyReplay = null;
 let pendingPracticeDrill = null;
 let activeMistakePractice = null;
+let activePracticeCue = 'not-shown';
 let lastMistakeKind = null;
 let offerTransfer = false;
 const shownPracticeHands = new Set();
@@ -186,6 +187,7 @@ function generateQuestion({ focusHand = false } = {}) {
     pendingAcademyReplay = null;
     pendingPracticeDrill = null;
     activeMistakePractice = targeted?.practice ?? null;
+    activePracticeCue = targeted?.cue ?? 'not-shown';
     offerTransfer = false;
     exercise = targeted?.exercise ?? pending ?? createLivePracticeExercise({ seed: newId(), taskType: mode, level: difficulty });
     if (pending) validateExercise(exercise); // Never replay tampered historical snapshots.
@@ -298,7 +300,7 @@ function renderTeaching(explanation) {
 
 function finishRecord(chosen, expectedGrade) {
   const options = { durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
-    timestamp: new Date().toISOString(), attemptId: `dr3-ui-${newId()}` };
+    timestamp: new Date().toISOString(), attemptId: `dr3-ui-${newId()}`, practiceCue: activePracticeCue };
   const preview = createDecisionRecord(exercise, chosen, options);
   if (preview.schemaVersion !== RECORD_SCHEMA_VERSION || preview.grade !== expectedGrade ||
       preview.exerciseSnapshot.id !== exercise.id) throw new Error('紀錄評分與題目不一致');
@@ -472,10 +474,10 @@ function knownPracticeHands() {
   return seen;
 }
 
-function openSpecialDrill(next,message,practice=null) {
+function openSpecialDrill(next,message,{practice=null,cue}={}) {
   shownPracticeHands.add(handShapeKey(next.hand));
   if(practice)lastMistakeKind=practice.kind;
-  pendingPracticeDrill = {exercise:next,message,practice};
+  pendingPracticeDrill = {exercise:next,message,practice,cue};
   if (next.taskType===mode) generateQuestion({focusHand:true});
   else {
     switchMode(next.taskType);
@@ -487,7 +489,7 @@ function tryVisibleDiscardDrill() {
   try {
     const next=nextVisibleDiscardDrill(knownPracticeHands());
     if(!next)return '這組公開牌何切都已作答或在本頁看過。可以回去做一般練習。';
-    openSpecialDrill(next,'公開牌何切：先看哪些牌已出現，再選要捨哪一張。這是普通練習，不計入前後測。');
+    openSpecialDrill(next,'公開牌何切：先看哪些牌已出現，再選要捨哪一張。這是普通練習，不計入前後測。',{cue:'shown'});
     return null;
   } catch {
     return '本機紀錄或公開牌題目暫時無法核對；原作答保留。';
@@ -508,7 +510,7 @@ function tryMistakeDrill(error) {
     const next = nextMistakeDrill(error, knownPracticeHands());
     if (!next) return '這類固定補練題都做過或在本頁看過了。可繼續一般練習；不拿舊牌面冒充換題。';
     openSpecialDrill(next,`補練：${focus.title}。${focus.hint} 這是普通練習，不計入前後測。`,
-      {kind:error,lane:'coached'});
+      {practice:{kind:error,lane:'coached'},cue:'shown'});
     return null;
   } catch {
     return '本機紀錄或補練題暫時無法核對，沒有換題；原作答保留。';
@@ -522,7 +524,7 @@ function tryTransferPractice() {
     const next=nextMistakeDrill(kind,knownPracticeHands());
     if(!next)return '這項技能暫時沒有新的牌面可換。可以選混合練習，不重出做過的題。';
     openSpecialDrill(next,'換一副：這題不先給策略提示，先自己判斷。屬一般練習，不計入前後測。',
-      {kind,lane:'transfer'});
+      {practice:{kind,lane:'transfer'},cue:'not-shown'});
     return null;
   }catch{return '本機紀錄或補練題無法核對；沒有換題，原作答保留。';}
 }
@@ -532,7 +534,7 @@ function tryMixedPractice() {
     const next=nextMixedPracticeDrill(lastMistakeKind,knownPracticeHands());
     if(!next)return '混合練習的新牌面都已作答或在本頁看過。可回到一般練習。';
     openSpecialDrill(next.exercise,'混合練習：只告訴你要捨牌或找聽張，不先給策略提示。不計入前後測。',
-      {kind:next.kind,lane:'mixed'});
+      {practice:{kind:next.kind,lane:'mixed'},cue:'not-shown'});
     return null;
   }catch{return '本機紀錄或混合練習題無法核對；沒有換題，原作答保留。';}
 }

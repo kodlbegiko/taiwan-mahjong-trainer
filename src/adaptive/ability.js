@@ -3,7 +3,7 @@ import {
   validateRegistry, uniqueRefs, recordKey,
 } from './core.js';
 import { normalizeRecordEntries, makeRecordRef } from './records.js';
-import { practiceExposureKey, PRACTICE_EXPOSURE_VERSION } from './practice-evidence.js';
+import { practiceExposureKey, practiceCueCategory, PRACTICE_EXPOSURE_VERSION } from './practice-evidence.js';
 
 const MIN_ESTIMATE_ATTEMPTS = 5;
 
@@ -78,6 +78,7 @@ export function buildAbilityProfile({
     evidenceRefs: [], questionIds: new Set(), practiceAttempts: 0,
     eligiblePracticeAttempts:0, firstPracticeAttempts:0, firstPracticeScoreSum:0,
     repeatedPracticeAttempts:0, repeatedPracticeScoreSum:0,
+    guidedPracticeAttempts:0, legacyUnclearPracticeAttempts:0,
     assessmentAttempts: 0, unseenAssessmentAttempts: 0,
     contaminatedAssessmentAttempts: 0, assessmentQuestionIds: new Set(),
   }]));
@@ -91,10 +92,11 @@ export function buildAbilityProfile({
       ? entry.record.questionRef.questionId + '@' + entry.record.questionRef.questionVersion
       : entry.record.exerciseId + '@legacy-exercise-v3';
     const isAssessment = assessment.has(recordKey(ref));
+    const practiceCue=practiceCueCategory(entry.kind,entry.record);
     const exposure=practiceExposureKey(entry.kind,entry.record);
     const first=!seenPracticeShapes.has(exposure);
     // Prior records count as exposure even when not mapped to a skill or
-    // marked as an assessment. Those records do not add practice scores.
+    // marked as an assessment. Seeing a guided hand also spends its first exposure.
     seenPracticeShapes.add(exposure);
     const trulyUnseen = isAssessment && !seenPracticeQuestions.has(questionKey) &&
       !seenAssessmentQuestions.has(questionKey);
@@ -121,6 +123,8 @@ export function buildAbilityProfile({
       } else {
         bucket.practiceAttempts++;
         if(!scoredPracticeTags.has(tagId))continue;
+        if(practiceCue==='guided'){bucket.guidedPracticeAttempts++;continue;}
+        if(practiceCue==='legacy-unclear'){bucket.legacyUnclearPracticeAttempts++;continue;}
         bucket.eligiblePracticeAttempts++;
         if(first){
           bucket.firstPracticeAttempts++;
@@ -160,6 +164,7 @@ export function buildAbilityProfile({
       skillBreakdown: [...buckets.values()].map(b => ({
         tagId: b.tagId, practiceAttempts: b.practiceAttempts,
         eligiblePracticeAttempts:b.eligiblePracticeAttempts,
+        guidedPracticeAttempts:b.guidedPracticeAttempts,legacyUnclearPracticeAttempts:b.legacyUnclearPracticeAttempts,
         firstPracticeAttempts:b.firstPracticeAttempts,firstPracticeScoreSum:b.firstPracticeScoreSum,
         repeatedPracticeAttempts:b.repeatedPracticeAttempts,repeatedPracticeScoreSum:b.repeatedPracticeScoreSum,
         assessmentAttempts: b.assessmentAttempts,

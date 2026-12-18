@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createExercise} from '../../src/training/exercises.js';
-import {createDecisionRecord} from '../../src/training/records.js';
+import {createDecisionRecord,validateDecisionRecord} from '../../src/training/records.js';
 import {buildAbilityProfile} from '../../src/adaptive/ability.js';
-import {practiceExposureKey} from '../../src/adaptive/practice-evidence.js';
-import {emptyArchive,exportTrainingJSON,ARCHIVE_STORAGE_KEY} from '../../src/storage/archive.js';
+import {nextMistakeDrill} from '../../src/training/mistake-drills.js';
+import {nextVisibleDiscardDrill} from '../../src/training/visible-discard.js';
+import {handShapeKey} from '../../src/training/diagnostic-bank.js';
+import {practiceExposureKey,practiceCueCategory} from '../../src/adaptive/practice-evidence.js';
+import {emptyArchive,exportTrainingJSON,importTrainingJSON,ARCHIVE_STORAGE_KEY} from '../../src/storage/archive.js';
 import {createMasterAcademyFacade,APPROVED_LEGACY_REGISTRY} from '../../src/integration/master-academy-facade.js';
 
 const timestamp='2026-11-25T00:00:00.000Z';
@@ -60,4 +63,50 @@ test('error-only mappings cannot manufacture a fresh sample; held assessments st
   assert.equal(skill.assessmentAttempts,1);
   assert.equal(skill.firstPracticeAttempts,4);
   assert.equal(skill.firstPracticeScoreSum,2);
+});
+
+test('guided and untagged fixed-bank records keep grades and exposure but do not qualify first/repeat scores',()=>{
+  const practice=fixture(0);
+  const seen=new Set(practice.exercises.map(q=>handShapeKey(q.hand)));
+  const coached=nextMistakeDrill('missed-winning-tile',seen);
+  seen.add(handShapeKey(coached.hand));
+  const oldBank=nextMistakeDrill('missed-winning-tile',seen);
+  seen.add(handShapeKey(oldBank.hand));
+  const backToIndependent=nextMistakeDrill('missed-winning-tile',seen);
+  const later=(q,i,practiceCue)=>createDecisionRecord(q,q.answer.expectedTiles,{
+    timestamp:new Date(Date.UTC(2026,10,24,1,i)).toISOString(),durationMs:50,attemptId:'cue-'+i,practiceCue,
+  });
+  const [guided,legacy,retryGuided,retryLegacy,fresh]=[
+    later(coached,0,'shown'),later(oldBank,1),later(coached,2,'not-shown'),
+    later(oldBank,3,'not-shown'),later(backToIndependent,4,'not-shown'),
+  ];
+  const makeDashboard=extra=>{
+    const q=extra.map(r=>r.exerciseSnapshot);
+    const exercises=[...new Map([...practice.exercises,...q].map(x=>[x.id,x])).values()];
+    const records=[...practice.records,...extra];
+    const raw=exportTrainingJSON({...emptyArchive(),exercises,records});
+    assert.deepEqual(importTrainingJSON(raw).records,records);
+    const data=new Map([[ARCHIVE_STORAGE_KEY,raw]]);
+    const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+    const view=createMasterAcademyFacade(storage).getDashboard({asOf:timestamp});
+    assert.equal(data.get(ARCHIVE_STORAGE_KEY),raw);
+    return view.recommendation.skillDiagnostics.find(x=>x.tagId==='waits.enumeration');
+  };
+  const partial=makeDashboard([guided,legacy]);
+  assert.deepEqual([partial.firstPracticeAttempts,partial.firstPracticeMean,partial.repeatedPracticeAttempts,
+    partial.guidedPracticeAttempts,partial.legacyUnclearPracticeAttempts,partial.observedMean],
+    [5,0.4,0,1,1,4/7]);
+  const diagnostic=makeDashboard([guided,legacy,retryGuided,retryLegacy,fresh]);
+  assert.deepEqual([diagnostic.firstPracticeAttempts,diagnostic.firstPracticeMean,diagnostic.repeatedPracticeAttempts,
+    diagnostic.repeatedPracticeMean,diagnostic.guidedPracticeAttempts,diagnostic.legacyUnclearPracticeAttempts],
+    [6,0.5,2,1,1,1]);
+  const {practiceCue, ...unmarked}=guided;
+  assert.deepEqual(unmarked,later(coached,0));
+  assert.equal(practiceCue,'shown');
+  assert.throws(()=>later(coached,0,'maybe'),/提示標記/);
+  assert.throws(()=>validateDecisionRecord({...guided,practiceCue:'maybe'}),/提示標記/);
+  const visible=nextVisibleDiscardDrill();
+  assert.equal(practiceCueCategory('legacy-v3',{exerciseSnapshot:visible}),'legacy-unclear');
+  assert.equal(practiceCueCategory('legacy-v3',{exerciseSnapshot:visible,practiceCue:'shown'}),'guided');
+  assert.equal(practiceCueCategory('academy-v1',{}),'ordinary');
 });
