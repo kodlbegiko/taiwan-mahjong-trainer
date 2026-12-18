@@ -15,6 +15,47 @@ function localGroup(hand,tile){
   return null;
 }
 
+// With a fixed eye, pack as many disjoint legal melds as possible. The
+// smallest remaining tile must be unused, in its triplet, or the start of a
+// same-suit sequence; these branches exhaust every possible partition.
+function bestMeldPacking(counts,memo){
+  const first=counts.findIndex(n=>n>0);
+  if(first<0)return {melds:[],leftover:[]};
+  const key=counts.join('');
+  if(memo.has(key))return memo.get(key);
+  counts[first]--;
+  const rest=bestMeldPacking(counts,memo);
+  counts[first]++;
+  let best={melds:rest.melds,leftover:[first,...rest.leftover]};
+  function tryMeld(kind,tiles){
+    for(const t of tiles)counts[t]--;
+    const tail=bestMeldPacking(counts,memo);
+    for(const t of tiles)counts[t]++;
+    if(tail.melds.length+1>best.melds.length)best={
+      melds:[{kind,tiles},...tail.melds],leftover:tail.leftover,
+    };
+  }
+  if(counts[first]>=3)tryMeld('triplet',[first,first,first]);
+  if(first<27&&first%9<=6&&counts[first+1]&&counts[first+2]){
+    tryMeld('sequence',[first,first+1,first+2]);
+  }
+  memo.set(key,best);
+  return best;
+}
+
+function checkEveryEye(hand,tile){
+  const counts=toCounts([...hand,tile]),memo=new Map(),checks=[];
+  for(let eye=0;eye<counts.length;eye++){
+    if(counts[eye]<2)continue;
+    counts[eye]-=2;
+    const {melds,leftover}=bestMeldPacking(counts,memo);
+    counts[eye]+=2;
+    if(melds.length===5)throw new Error('誤選證明與正式和牌判定不符');
+    checks.push({eye,maxMelds:melds.length,melds,leftover});
+  }
+  return checks;
+}
+
 /** Derived after submission; does not alter canonical grades or stored records. */
 export function buildWaitProof(exercise,chosen){
   if(!exercise||!['tenpai','multi_wait'].includes(exercise.taskType))throw new TypeError('只支援聽張題拆解');
@@ -36,7 +77,7 @@ export function buildWaitProof(exercise,chosen){
   });
   const winningSet=new Set(exact.map(x=>x.tile));
   const falseChoices=chosen.filter(tile=>!winningSet.has(tile)).sort((a,b)=>a-b).map(tile=>({
-    tile,localGroup:localGroup(hand,tile),
+    tile,localGroup:localGroup(hand,tile),eyeChecks:checkEveryEye(hand,tile),
   }));
-  return {version:1,winners,falseChoices};
+  return {version:2,winners,falseChoices};
 }
