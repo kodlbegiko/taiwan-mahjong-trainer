@@ -4,6 +4,8 @@ import { gradeAnswer } from './practice.js';
 import { explainDiscard, analyzeStructure } from './analysis/explain.js';
 import { createLivePracticeExercise, validateExercise, EXERCISE_SCHEMA_VERSION, SCORING_VERSION } from './training/exercises.js';
 import { isWinningHand } from './training/waits.js';
+import { buildWaitProof } from './training/wait-proof.js';
+import { renderWaitProof } from './academy-ui/wait-proof-view.js';
 import { handShapeKey } from './training/diagnostic-bank.js';
 import { nextMistakeDrill } from './training/mistake-drills.js';
 import { mistakeFocus, mistakeFocusesFor } from './training/mistake-types.js';
@@ -203,6 +205,7 @@ function generateQuestion({ focusHand = false } = {}) {
     $('#wait-picker').hidden = isDiscard;
     if (!isDiscard) renderWaitPicker();
     $('#answer').hidden = true;
+    $('#wait-proof-host').replaceChildren();
     $('#next').hidden = true;
     $('#skip').hidden = false;
     $('#explanation-panel').hidden = true;
@@ -352,6 +355,7 @@ function submitWaits() {
     const preview = createDecisionRecord(exercise, choice, {
       durationMs: 0, timestamp: new Date().toISOString(), attemptId: `preview-${newId()}`,
     });
+    const proof = buildWaitProof(exercise, choice);
     const saved = finishRecord(choice, preview.grade);
     const { record } = saved;
     $('#wait-options').querySelectorAll('button').forEach(button => { button.disabled = true; });
@@ -364,6 +368,7 @@ function submitWaits() {
     $('#wait-expected').textContent = `正確胡牌張：${expected.map(x => `${tileName(x.tile)} × ${x.copies}`).join('、')}（合計 ${expected.reduce((sum, x) => sum + x.copies, 0)} 張理論剩餘牌）。`;
     $('#wait-chosen').textContent = `你的選擇：${tileNames(choice)}。`;
     $('#wait-diff').textContent = `漏選：${tileNames(record.answerMetadata.missedTiles)}；誤選：${tileNames(record.answerMetadata.extraTiles)}。`;
+    $('#wait-proof-host').innerHTML = renderWaitProof(proof);
     $('#feedback').textContent = '此題只檢查摸入後能否完成一般五面子一將眼；「可胡張」不同於一般未聽牌時的有效進張。';
     $('#explanation-panel').hidden = false;
     $('#explanation-summary').replaceChildren(createText('p', `本題已經是 0 向聽。所有正確胡牌張及數量均取自正式 Exercise 答案，不是前端重新推算。`));

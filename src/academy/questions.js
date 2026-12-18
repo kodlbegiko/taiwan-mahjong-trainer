@@ -1,4 +1,5 @@
 /** UI-safe public façade. Internal answer keys are never returned before grading. */
+import { buildWaitProof } from '../training/wait-proof.js';
 import { BANK_SPEC, QUESTION_REFS, getQuestionSpec } from './catalog.js';
 import { getFullQuestion, getCanonicalExercise, validateAcademyQuestion } from './question-internal.js';
 import { createDecisionRecord, validateDecisionRecord } from '../training/records.js';
@@ -61,7 +62,7 @@ function normalizeChoice(q,choice) {
 function explain(q,exercise,record,choice) {
   const name=tileLabel;
   const exact=['五面子一將眼結構','正式 v3 Exercise 評分及 seed 重播'];
-  let answerSummary,primaryReason,alternatives,breakdown;
+  let answerSummary,primaryReason,alternatives,breakdown,waitProof;
   if(q.taskType==='discard') {
     const best=exercise.answer.ranking[0];
     const picked=exercise.answer.ranking.find(x=>x.tile===choice);
@@ -93,6 +94,7 @@ function explain(q,exercise,record,choice) {
       .map(({tile,copies})=>({tile,copies}));
     breakdown={version:1,kind:'wait',correct:bySelection(false),missed:bySelection(true),
       extra:[...record.answerMetadata.extraTiles]};
+    waitProof=buildWaitProof(exercise,choice);
     exact.push('全部剩餘聽張及已知可用副本數');
   }
   const concepts={
@@ -114,7 +116,7 @@ function explain(q,exercise,record,choice) {
       '吃碰槓、補花與地方桌規需由後續 Rules Engine 另行驗證。'
     ],
     correctnessBasis:'exact',
-    extensions:{'academy.structural-feedback':breakdown},
+    extensions:{'academy.structural-feedback':breakdown,...(waitProof?{'academy.wait-proof':waitProof}:{})},
     evidence:{sourceKind:'legacy-exercise-v3',exerciseId:exercise.id,
       ruleVersion:exercise.ruleVersion,scoringVersion:exercise.answerRules.version}
   };

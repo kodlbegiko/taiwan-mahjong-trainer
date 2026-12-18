@@ -1,7 +1,7 @@
 /* Offline-first, atomic shell for GitHub Pages root or /repo/ deployments.
  * IMPORTANT: change CACHE_VERSION whenever any precached file changes.
  * The install event only succeeds if the entire listed release is cached. */
-const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-7caaf10e168684ae';
+const CACHE_VERSION = 'tmt-v02-realistic-tiles-r7-19c0f18cc0ac817a';
 const SHELL_CACHE = `tmt-shell-${CACHE_VERSION}`;
 const BASE = new URL('./', self.location.href);
 const SHELL = [
@@ -50,6 +50,7 @@ const SHELL = [
   './src/academy-ui/main.js',
   './src/academy-ui/public-facade.js',
   './src/academy-ui/scenario.js',
+  './src/academy-ui/wait-proof-view.js',
   './src/academy/catalog.js',
   './src/academy/index.js',
   './src/academy/lessons.js',
@@ -122,6 +123,7 @@ const SHELL = [
   './src/training/progress.js',
   './src/training/random.js',
   './src/training/records.js',
+  './src/training/wait-proof.js',
   './src/training/waits.js',
   // END GENERATED RUNTIME JS
   './data/academy/manifest-v1.json',

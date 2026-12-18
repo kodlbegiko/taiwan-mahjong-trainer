@@ -1,5 +1,6 @@
 /** Pure UI renderer. No private Question, answer key, or scoring code is imported. */
 import {tileAccessibleName,tileFaceMarkup} from '../tile-visuals.js';
+import {renderWaitProof} from './wait-proof-view.js';
 import {mistakeFocus,mistakeFocusesFor} from '../training/mistake-types.js';
 
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&#39;'}[c]));
@@ -62,6 +63,7 @@ function chooseQuestion(bridge){
       +(ex.answerSummary?'<p>'+escapeHTML(ex.answerSummary)+'</p>':'')
       +(ex.primaryReason?'<p>'+escapeHTML(ex.primaryReason)+'</p>':'')
       +structuralFeedback(g,q.taskType)
+      +(g.status==='graded'&&['tenpai','multi_wait'].includes(q.taskType)?renderWaitProof(ex.extensions?.['academy.wait-proof']):'')
       +(Array.isArray(ex.commonMisconceptions)&&ex.commonMisconceptions.length?
         '<h4>解題提醒</h4><ul>'+ex.commonMisconceptions.map(x=>'<li>'+escapeHTML(x)+'</li>').join('')+'</ul>':'')
       +(drills.length?'<h4>換一副牌，再練這個錯因</h4><div class="button-row">'+drills.map(error=>

@@ -7,25 +7,30 @@ const MELDS = [
   ...[0, 9, 18].flatMap(start => Array.from({ length: 7 }, (_, i) => [start + i, start + i + 1, start + i + 2])),
 ];
 
-/** Standalone 17-tile winning-hand predicate; does not delegate to shanten(). */
-export function isWinningHand(hand17) {
+// One search for both the independent hand predicate and an optional witness.
+function matchClosedStandardHand(hand17, recordGroups) {
   if (!Array.isArray(hand17) || hand17.length !== 17) return false;
   const counts = toCounts(hand17);
+  const path = recordGroups ? [] : undefined;
   function meldable(melds) {
     if (melds === 5) return counts.every(count => count === 0);
     const index = counts.findIndex(count => count > 0);
     if (index < 0) return false;
     if (counts[index] >= 3) {
       counts[index] -= 3;
+      path?.push({kind:'triplet',tiles:[index,index,index]});
       const found = meldable(melds + 1);
       counts[index] += 3;
       if (found) return true;
+      path?.pop();
     }
     if (index < 27 && index % 9 <= 6 && counts[index + 1] && counts[index + 2]) {
       counts[index]--; counts[index + 1]--; counts[index + 2]--;
+      path?.push({kind:'sequence',tiles:[index,index+1,index+2]});
       const found = meldable(melds + 1);
       counts[index]++; counts[index + 1]++; counts[index + 2]++;
       if (found) return true;
+      path?.pop();
     }
     return false;
   }
@@ -34,9 +39,19 @@ export function isWinningHand(hand17) {
     counts[eye] -= 2;
     const won = meldable(0);
     counts[eye] += 2;
-    if (won) return true;
+    if (won) return recordGroups ? {eye:[eye,eye],melds:path} : true;
   }
   return false;
+}
+
+/** Standalone 17-tile winning-hand predicate; does not delegate to shanten(). */
+export function isWinningHand(hand17) {
+  return matchClosedStandardHand(hand17,false);
+}
+
+/** One deterministic five-meld plus eye witness, or null; does not alter input. */
+export function findWinningDecomposition(hand17) {
+  return matchClosedStandardHand(hand17,true) || null;
 }
 
 /** All physically available winning tiles of a 16-tile tenpai hand. */
