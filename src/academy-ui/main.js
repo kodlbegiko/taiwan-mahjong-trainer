@@ -1,6 +1,8 @@
 import {getAcademySnapshot, readLegacyArchive, getScenarioLayoutFixture, ACADEMY_LESSONS, TASK_NAMES, ERROR_NAMES} from './public-facade.js';
 import {createStructuralDiagnostic, DIAGNOSTIC_STORAGE_KEY} from '../academy/structural-diagnostic.js';
 import {renderStructuralDiagnostic} from './diagnostic-view.js';
+import {twoDrawExample,revealTwoDrawExample} from '../training/two-draw-example.js';
+import {renderTwoDrawExample} from './two-draw-view.js';
 import {projectScenarioForUI, renderTileStrip} from './scenario.js';
 import {loadAcademyBridge} from './academy-bridge.js';
 import {renderLiveAcademy} from './academy-live.js';
@@ -23,6 +25,8 @@ const officialPages = new Set(['today','lessons','growth']);
 let diagnosticChoice=[];
 let diagnosticError='';
 let visibleDrillNotice='';
+let twoDrawNumber=0;
+let twoDrawProof=null;
 const diagnostic=()=>createStructuralDiagnostic(storage(),{
   hasExposedExercise(isReserved){
     const loaded=readLegacyArchive(storage());
@@ -89,6 +93,8 @@ function trainingView() {
     +'<section class="academy-surface"><h2>看公開牌再何切</h2><p>用已出現的牌重新比較剩幾張有效進張。</p>'
     +actionButton('開始公開牌何切','visible-discard','','secondary')
     +(visibleDrillNotice?'<p id="visible-drill-notice" tabindex="-1" role="status">'+safe(visibleDrillNotice)+'</p>':'')+'</section>'
+    +'<section class="academy-surface"><h2>同分何切：多看一摸</h2><p>同樣向聽、同樣進張，下一摸後的聽牌選擇卻可能不同。</p>'
+    +actionButton('開啟同分何切示例','page','data-page="two-draw"','secondary')+'</section>'
     +'<div class="academy-course-grid">'+ACADEMY_LESSONS.map((l,i)=>'<article class="academy-course-card"><span class="academy-tag">0'+(i+1)+' · '+safe(l.level)+'</span><h2>'+safe(TASK_NAMES[l.mode])+'</h2><p>'+safe(l.objectives[0])+'</p>'
       +actionButton('進入'+TASK_NAMES[l.mode],'launch','data-task="'+safe(l.mode)+'"','secondary')+'</article>').join('')+'</div>';
 }
@@ -147,6 +153,10 @@ function render() {
   if(!root || !nav) return;
   document.body.dataset.academyPage = page;
   renderNavigation();
+  if(page==='two-draw'){
+    root.innerHTML=renderTwoDrawExample(twoDrawExample(twoDrawNumber),twoDrawProof);
+    return;
+  }
   if(page==='diagnostic'){
     try{root.innerHTML=renderStructuralDiagnostic(diagnostic().view(),diagnosticChoice,diagnosticError);}
     catch{root.innerHTML=renderStructuralDiagnostic(null,[],'本機測驗紀錄無法讀取，原始資料未更動。');}
@@ -156,7 +166,8 @@ function render() {
     :page==='training'?trainingView():page==='strategy'?strategyView():simulationView();
 }
 function show(next, focus=true) {
-  if (next!=='diagnostic'&&!PAGES.some(p=>p[0]===next)) return;
+  if (!['diagnostic','two-draw'].includes(next)&&!PAGES.some(p=>p[0]===next)) return;
+  if(next==='two-draw'){twoDrawNumber=0;twoDrawProof=null;}
   diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';
   page=next; render();
   if (focus) {
@@ -181,6 +192,15 @@ root?.addEventListener('click',event=>{
   if(button.dataset.action==='lesson') {lessonId=button.dataset.id;show('lessons',false);}
   if(button.dataset.action==='launch') launch(button.dataset.task,button.dataset.id?decodeURIComponent(button.dataset.id):null);
   if(button.dataset.action==='review') launch(button.dataset.task,decodeURIComponent(button.dataset.id));
+  if(button.dataset.action==='two-draw-pick'&&page==='two-draw'&&!twoDrawProof){
+    twoDrawProof=revealTwoDrawExample(twoDrawNumber,Number(button.dataset.tile));
+    render();root.querySelector('#two-draw-result')?.focus();
+  }
+  if(button.dataset.action==='two-draw-next'&&page==='two-draw'&&twoDrawProof){
+    if(twoDrawNumber+1>=twoDrawExample(twoDrawNumber).total)return;
+    twoDrawNumber++;twoDrawProof=null;
+    render();root.querySelector('#two-draw-prompt')?.focus();
+  }
   if(button.dataset.action==='visible-discard'){
     const detail={};
     const request=new CustomEvent('academy:practice-visible-discard',{detail,cancelable:true});
