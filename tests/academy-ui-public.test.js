@@ -115,6 +115,25 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
   for(const text of ['優先練習','證據不足','尚未評估','首答表現良好','40%','100%','未經真人校準'])
     assert.ok(html.includes(text),text);
   assert.ok(html.includes('data-skill-diagnostics="verified"'));
+  assert.deepEqual([...html.matchAll(/data-live-action="practice-skill" data-error="([^"]+)"/g)].map(m=>m[1]),
+    ['lower-ukeire']);
+  assert.match(html,/有效進張枚數/);
+  assert.match(html,/不能判定錯因/);
+  const readOnly=renderSkillDiagnostics(dashboard,{practiceActions:false});
+  assert.match(readOnly,/data-skill-diagnostics="verified"/);
+  assert.doesNotMatch(readOnly,/data-live-action="practice-skill"/);
+  const different=structuredClone(dashboard);
+  different.profile.skills[2]={...skills[0],tagId:'strategy.defense'};
+  different.profile.evidenceBreakdown.skillBreakdown[2]={...skillBreakdown[0],tagId:'strategy.defense'};
+  different.recommendation.skillDiagnostics[2]={...rows[0],tagId:'strategy.defense'};
+  assert.match(renderSkillDiagnostics(different),/暫無對應練習：strategy.defense/);
+  const overlapping=structuredClone(dashboard);
+  overlapping.profile.skills[3]={...skills[0],tagId:'efficiency.discard'};
+  overlapping.profile.evidenceBreakdown.skillBreakdown[3]={...skillBreakdown[0],tagId:'efficiency.discard'};
+  overlapping.recommendation.skillDiagnostics[3]={...rows[0],tagId:'efficiency.discard'};
+  assert.deepEqual([...renderSkillDiagnostics(overlapping).matchAll(/data-live-action="practice-skill" data-error="([^"]+)"/g)].map(m=>m[1]),
+    ['higher-shanten','lower-ukeire']);
+  assert.doesNotMatch(renderSkillDiagnostics(dashboard,{practiceNotice:'<untrusted>'}),/<untrusted>/);
   for(const mutate of [
     d=>{delete d.recommendation;},d=>{d.durable=false;},d=>{d.pendingRecovery={remaining:1,results:[{recovered:false}]};},
     d=>{d.pendingRecovery=null;},d=>{d.pendingRecovery={remaining:0,results:[{recovered:false}]};},
@@ -128,7 +147,9 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
     d=>{d.recommendation.diagnosticPolicy.calibratedMastery=true;},
   ]){
     const d=structuredClone(dashboard);mutate(d);
-    assert.match(renderSkillDiagnostics(d),/data-skill-diagnostics="unavailable"/);
+    const unavailable=renderSkillDiagnostics(d);
+    assert.match(unavailable,/data-skill-diagnostics="unavailable"/);
+    assert.doesNotMatch(unavailable,/data-live-action="practice-skill"/);
   }
 });
 

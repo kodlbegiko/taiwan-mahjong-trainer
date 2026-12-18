@@ -2,7 +2,8 @@
 import {tileAccessibleName,tileFaceMarkup} from '../tile-visuals.js';
 import {renderWaitProof} from './wait-proof-view.js';
 import {PRACTICE_EXPOSURE_VERSION,PRACTICE_DIAGNOSTIC_POLICY,summarizePracticePartition,practiceStatus} from '../adaptive/practice-evidence.js';
-import {mistakeFocus,mistakeFocusesFor} from '../training/mistake-types.js';
+import {mistakeFocus,mistakeFocusesFor,practiceDrillKindsForSkill} from '../training/mistake-types.js';
+import {getSkillTag} from '../academy/registry.js';
 
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&#39;'}[c]));
 const pct=v=>Number.isFinite(v)?Math.round(v*100)+'%':'樣本不足';
@@ -122,7 +123,29 @@ const DIAGNOSTIC_LABELS=Object.freeze({
   'unobserved':'尚未評估','insufficient-evidence':'證據不足',
   'practice-priority':'優先練習','observed-high-score':'首答表現良好',
 });
-export function renderSkillDiagnostics(dashboard,{compact=false}={}){
+const skillName=id=>getSkillTag(id)?.labelZhTW??id;
+function skillPracticeOptions(rows,notice){
+  const drills=new Map(),unsupported=[];
+  for(const row of rows){
+    if(row.status!=='practice-priority')continue;
+    const kinds=practiceDrillKindsForSkill(row.tagId);
+    if(!kinds.length)unsupported.push(skillName(row.tagId));
+    for(const kind of kinds){
+      if(!drills.has(kind))drills.set(kind,[]);
+      drills.get(kind).push(skillName(row.tagId));
+    }
+  }
+  if(!drills.size&&!unsupported.length)return '';
+  return '<section aria-labelledby="skill-practice-heading"><h3 id="skill-practice-heading">下一步：換一副牌練弱項</h3>'+
+    (drills.size?'<p>這裡只能看出哪項首答分數偏低，不能判定錯因。選一種練法；先有提示，答對後可再換一副不看提示。</p>'+
+      '<ul class="academy-stack academy-skill-practice-list" role="list">'+[...drills].map(([kind,skills])=>'<li class="academy-queue-row">'+
+        '<span>對應：'+escapeHTML(skills.join('、'))+'</span>'+
+        button('練習：'+mistakeFocus(kind).title,'practice-skill','data-error="'+escapeHTML(kind)+'"')+'</li>').join('')+'</ul>':'')+
+    (unsupported.length?'<p>暫無對應練習：'+escapeHTML(unsupported.join('、'))+'。</p>':'')+
+    (notice?'<p id="skill-practice-notice" class="academy-alert" role="status" tabindex="-1">'+escapeHTML(notice)+'</p>':'')+
+    '</section>';
+}
+export function renderSkillDiagnostics(dashboard,{compact=false,practiceActions=true,practiceNotice=''}={}){
   const rec=dashboard?.recommendation,profile=dashboard?.profile;
   const fallback='<section class="academy-surface" data-skill-diagnostics="unavailable"><h2>個人化學習診斷</h2><p>尚無可核對的新版診斷資料；不自行推測弱點。</p></section>';
   // Adaptive returns RecoveryReport {results,remaining}, not a boolean.
@@ -162,8 +185,9 @@ export function renderSkillDiagnostics(dashboard,{compact=false}={}){
   return '<section class="academy-surface" data-skill-diagnostics="verified"><h2>個人化學習診斷</h2>'+
     '<p class="academy-caption">不同牌面首答與同形重練分開看。至少 5 副首答才判讀，低於 80% 提醒優先練習；這是題庫內觀察，未經真人校準。'+
     '只計題型或課程確定有評的技能；單靠錯因標記不列入。首答只指本機最早記錄，不保證沒在別處看過或沒用提示。</p>'+
+    (practiceActions?skillPracticeOptions(shown,practiceNotice):'')+
     '<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">不同牌面首答</th><th scope="col">同形重練</th><th scope="col">診斷</th></tr></thead><tbody>'+
-    shown.map(r=>'<tr data-diagnostic-tag="'+escapeHTML(r.tagId)+'" data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(r.tagId)+
+    shown.map(r=>'<tr data-diagnostic-tag="'+escapeHTML(r.tagId)+'" data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(skillName(r.tagId))+
       '</th><td>'+r.firstPracticeAttempts+' 副 · '+(r.firstPracticeMean===null?'—':pct(r.firstPracticeMean))+
       '</td><td>'+r.repeatedPracticeAttempts+' 次 · '+(r.repeatedPracticeMean===null?'—':pct(r.repeatedPracticeMean))+
       '</td><td>'+DIAGNOSTIC_LABELS[r.status]+'</td></tr>').join('')+
@@ -171,7 +195,7 @@ export function renderSkillDiagnostics(dashboard,{compact=false}={}){
     (rows.length>shown.length?'<p class="academy-caption">另有 '+(rows.length-shown.length)+' 項技能，可至成長中心查看。</p>':'')+
     '</section>';
 }
-function todayView(b){
+function todayView(b,practiceNotice){
   const profile=b.dashboard.profile;
   const due=b.getDueItems();
   const shown=due.slice(0,6);
@@ -192,7 +216,7 @@ function todayView(b){
     +(next?'<p>課程 '+escapeHTML(next.lessonId)+' · '+next.questionRefs.length+' 題（非模擬分數）</p>':'')
     +(next?button('選擇課程並開始','go-lesson','data-lesson="'+escapeHTML(next.lessonId)+'"','primary'):'')+
     '</section>'
-    +renderSkillDiagnostics(b.dashboard,{compact:true})
+    +renderSkillDiagnostics(b.dashboard,{compact:true,practiceActions:!b.fixtureOnly,practiceNotice})
     +'<section class="academy-surface"><h2>來自 Adaptive 的複習計畫</h2>'
     +(shown.length?shown.map((x,i)=>{
       const link=reviewLinks[i];
@@ -202,14 +226,14 @@ function todayView(b){
     +'<section class="academy-surface"><h2>訓練 Session</h2><p>'+
       (b.session?'來源：TrainingSession · '+escapeHTML(b.session.status??'未知狀態'):'正式 TrainingSession 尚未由 AI 6 的 Public Façade 提供；不建立假的每日課表。')+'</p></section>';
 }
-function growthView(b){
+function growthView(b,practiceNotice){
   const profile=b.dashboard.profile, plan=b.dashboard.reviewPlan;
   const known=profile.skills.filter(s=>s.attempts>0);
   return head('成長中心','先看不同牌面的首答，再對照同形重練。兩者都不等於實戰實力。')
     +(b.fixtureOnly?reason('Fixture-only · 下列資料由測試 Provider 提供，非正式能力數據。'):'')
     +'<p class="academy-caption">Profile ID：'+escapeHTML(profile.profileId)+' · '+escapeHTML(profile.calibrationStatus)
     +' · 更新：'+date(profile.updatedAt)+'</p>'
-    +renderSkillDiagnostics(b.dashboard)
+    +renderSkillDiagnostics(b.dashboard,{practiceActions:!b.fixtureOnly,practiceNotice})
     +'<section class="academy-surface"><h2>全部作答紀錄（含重練）</h2>'
     +'<p>這張表是累積紀錄，不用來推估你遇到新牌面的表現。</p>'
     +(known.length?'<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">作答</th><th scope="col">全部平均</th><th scope="col">證據數</th><th scope="col">平均耗時</th></tr></thead><tbody>'+
@@ -223,7 +247,7 @@ function growthView(b){
     +'</section><section class="academy-surface"><h2>訓練 Session</h2><p>'
     +(b.session?'已取得正式 TrainingSession：'+escapeHTML(b.session.status??''):'目前 Public Façade 未提供 TrainingSession，正式 Session 整合仍待 AI 6。')+'</p></section>';
 }
-export function renderLiveAcademy(page,load){
+export function renderLiveAcademy(page,load,{practiceNotice=''}={}){
   if(load.status!=='ready'){
     return head(page==='today'?'今日訓練':page==='lessons'?'規則與課程':'成長中心',
       '正式 Master Academy API 尚未合併至此 UI 分支。')
@@ -232,6 +256,6 @@ export function renderLiveAcademy(page,load){
       +button('使用原有牌效率訓練','open-legacy','','primary');
   }
   const b=load.bridge;
-  try {return page==='today'?todayView(b):page==='lessons'?lessonsView(b):growthView(b);}
+  try {return page==='today'?todayView(b,practiceNotice):page==='lessons'?lessonsView(b):growthView(b,practiceNotice);}
   catch(e){return head('正式學習資料暫不可用','無法核實公開資料來源。')+reason(e.message);}
 }

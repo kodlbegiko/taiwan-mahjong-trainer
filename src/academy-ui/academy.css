@@ -25,6 +25,7 @@
 .academy-section-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .academy-text-link{border:0;background:none;color:var(--gold);font-size:12px;text-decoration:underline;min-height:44px}
 .academy-stack{display:grid;gap:10px}
+.academy-skill-practice-list{list-style:none;padding:0}
 .academy-queue-row{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid #406157;border-radius:12px;padding:12px}
 .academy-queue-row strong,.academy-queue-row small{display:block}
 .academy-queue-row strong{font-size:14px}

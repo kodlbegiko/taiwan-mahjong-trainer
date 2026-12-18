@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createExercise,replayExercise} from '../src/training/exercises.js';
 import {nextMistakeDrill,nextMixedPracticeDrill} from '../src/training/mistake-drills.js';
-import {mistakeFocusesFor} from '../src/training/mistake-types.js';
+import {mistakeFocusesFor,practiceDrillKindsForSkill} from '../src/training/mistake-types.js';
 import {handShapeKey,isDiagnosticReservedHand} from '../src/training/diagnostic-bank.js';
 import {BANK_SPEC} from '../src/academy/catalog.js';
 import {listScenarioQuestionRefs,getScenarioPublicQuestion} from '../src/academy/scenario-scorers.js';
@@ -74,4 +74,21 @@ test('if a lane is already seen, mixed ignores its same-shape hands and keeps th
   assert.notEqual(next.exercise.id,first.id);
   assert.deepEqual(replayExercise(next.exercise),next.exercise);
   assert.equal(seen.size,1);
+});
+
+test('diagnostic skills are explicitly mapped to validated drill choices, not guessed error causes',()=>{
+  const expected={
+    'efficiency.shanten':['higher-shanten'],
+    'efficiency.ukeire':['lower-ukeire'],
+    'efficiency.discard':['higher-shanten','lower-ukeire'],
+    'waits.enumeration':['missed-winning-tile','false-winning-tile'],
+    'waits.multi':['missed-winning-tile'],
+  };
+  for(const [tagId,kinds] of Object.entries(expected)){
+    assert.deepEqual(practiceDrillKindsForSkill(tagId),kinds);
+    for(const kind of kinds)assert.ok(nextMistakeDrill(kind));
+  }
+  for(const key of ['public.visible-count','strategy.risk-awareness','__proto__',null]){
+    assert.deepEqual(practiceDrillKindsForSkill(key),[]);
+  }
 });

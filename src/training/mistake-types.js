@@ -14,3 +14,16 @@ export function mistakeFocusesFor(errors,sourceTask){
     return focus&&(sourceTask==='discard')===(focus.taskType==='discard');
   });
 }
+
+// Practice choices for a broad score are not claims about an observed error.
+const practiceKindsBySkill=Object.freeze({
+  'efficiency.shanten':Object.freeze(['higher-shanten']),
+  'efficiency.ukeire':Object.freeze(['lower-ukeire']),
+  'efficiency.discard':Object.freeze(['higher-shanten','lower-ukeire']),
+  'waits.enumeration':Object.freeze(['missed-winning-tile','false-winning-tile']),
+  'waits.multi':Object.freeze(['missed-winning-tile']),
+});
+const noPracticeKinds=Object.freeze([]);
+export function practiceDrillKindsForSkill(tagId){
+  return Object.hasOwn(practiceKindsBySkill,tagId)?practiceKindsBySkill[tagId]:noPracticeKinds;
+}

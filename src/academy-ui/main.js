@@ -28,6 +28,7 @@ let diagnosticChoice=[];
 let diagnosticError='';
 let visibleDrillNotice='';
 let mixedDrillNotice='';
+let skillPracticeNotice='';
 let twoDrawNumber=0;
 let twoDrawProof=null;
 const diagnostic=()=>createStructuralDiagnostic(storage(),{
@@ -153,7 +154,15 @@ function simulationView() {
     +actionButton('查看情境牌桌版型','page','data-page="strategy"','secondary')+'</div>';
 }
 function renderNavigation() {
-  nav.innerHTML = PAGES.map(([id,text],i)=>'<button type="button" data-academy-nav="'+id+'" aria-current="'+(id===page?'page':'false')+'" class="academy-nav-link'+(id===page?' active':'')+'"><span aria-hidden="true">'+String(i+1).padStart(2,'0')+'</span>'+text+'</button>').join('');
+  // Preserve focused tabs when the provider finishes loading or records refresh.
+  if(!nav.children.length){
+    nav.innerHTML=PAGES.map(([id,text],i)=>'<button type="button" data-academy-nav="'+id+'" class="academy-nav-link"><span aria-hidden="true">'+String(i+1).padStart(2,'0')+'</span>'+text+'</button>').join('');
+  }
+  for(const link of nav.querySelectorAll('[data-academy-nav]')){
+    const active=link.dataset.academyNav===page;
+    link.setAttribute('aria-current',active?'page':'false');
+    link.classList.toggle('active',active);
+  }
 }
 function render() {
   if(!root || !nav) return;
@@ -178,13 +187,13 @@ function render() {
       return;
     }
   }
-  root.innerHTML = officialPages.has(page)?renderLiveAcademy(page,academyLoad)
+  root.innerHTML = officialPages.has(page)?renderLiveAcademy(page,academyLoad,{practiceNotice:skillPracticeNotice})
     :page==='training'?trainingView():page==='strategy'?strategyView():simulationView();
 }
 function show(next, focus=true) {
   if (!['diagnostic','two-draw'].includes(next)&&!PAGES.some(p=>p[0]===next)) return;
   if(next==='two-draw'){twoDrawNumber=0;twoDrawProof=null;}
-  diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';mixedDrillNotice='';
+  diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';mixedDrillNotice='';skillPracticeNotice='';
   page=next; render();
   if (focus) {
     document.querySelector('#academy-page-heading')?.focus({preventScroll:true});
@@ -271,6 +280,22 @@ root?.addEventListener('click',event=>{
   else root.querySelector('#diagnostic-focus')?.focus();
 });
 
+// Same validated new-hand launcher as individual mistake feedback. A diagnosis
+// button asks to practice a skill; only an actual graded answer asserts a mistake.
+function openPracticeDrill(errorType){
+  const detail={errorType};
+  const request=new CustomEvent('academy:practice-mistake',{detail,cancelable:true});
+  if(window.dispatchEvent(request))return detail.message??'補練暫時無法開啟；原作答保留。';
+  show('training',false);
+  document.querySelector('#practice')?.scrollIntoView({block:'start'});
+  const selector=document.querySelector('#wait-picker').hidden
+    ? '#hand button[data-tile]' : '#wait-options button:not(:disabled)';
+  const first=document.querySelector(selector);
+  first?.focus({preventScroll:true});
+  first?.scrollIntoView({block:'nearest'});
+  return null;
+}
+
 root?.addEventListener('click',event=>{
   const btn=event.target.closest('button[data-live-action]');
   if(!btn)return;
@@ -299,18 +324,15 @@ root?.addEventListener('click',event=>{
       bridge.startLesson(bridge.selectedLessonId);
     } else if(action==='return-lesson'){
       bridge.question=null;bridge.phase='idle';bridge.error=null;
-    } else if(action==='practice-mistake'){
-      const detail={errorType:btn.dataset.error};
-      const request=new CustomEvent('academy:practice-mistake',{detail,cancelable:true});
-      if(window.dispatchEvent(request)){
-        bridge.error=detail.message??'補練暫時無法開啟；原作答保留。';
-        render();return;
+    } else if(action==='practice-mistake'||action==='practice-skill'){
+      if(action==='practice-skill'&&(!overviewPages.has(page)||bridge.fixtureOnly))return;
+      const notice=openPracticeDrill(btn.dataset.error);
+      if(notice){
+        if(action==='practice-mistake')bridge.error=notice;
+        else skillPracticeNotice=notice;
+        render();
+        if(action==='practice-skill')root.querySelector('#skill-practice-notice')?.focus();
       }
-      show('training',false);
-      document.querySelector('#practice')?.scrollIntoView({block:'start'});
-      const selector=document.querySelector('#wait-picker').hidden
-        ? '#hand button[data-tile]' : '#wait-options button:not(:disabled)';
-      document.querySelector(selector)?.focus();
       return;
     } else if(action==='review-scenario'){
       bridge.startScenario(btn.dataset.lesson,{questionRef:{questionId:btn.dataset.question,questionVersion:btn.dataset.version}});
