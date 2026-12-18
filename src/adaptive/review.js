@@ -1,4 +1,4 @@
-import { buildReviewQueue } from '../training/progress.js';
+import { boundedReviewInterval, buildReviewQueue } from '../training/progress.js';
 import { replayExercise } from '../training/exercises.js';
 import {
   V1, DEFAULT_TIMEZONE, REVIEW_ALGORITHM_VERSION, requireUtc, requireId, requireV1, canonicalJson,
@@ -6,6 +6,7 @@ import {
 } from './core.js';
 import { makeRecordRef, normalizeRecordEntries } from './records.js';
 import { validateLearningProvenance } from './provenance.js';
+import { PRACTICE_EXPOSURE_VERSION, PRACTICE_DIAGNOSTIC_POLICY, summarizePracticePartition, practiceStatus } from './practice-evidence.js';
 
 function questionRef(entry, link) {
   if (link) return { ...link.academyQuestionRef };
@@ -26,9 +27,7 @@ function stepScenario(prior, entry) {
   const repetitions = success ? (prior?.repetitions ?? 0) + 1 : 0;
   const lapses = (prior?.lapses ?? 0) + (success ? 0 : 1);
   const ease = Math.max(1.3, Math.min(3, (prior?.ease ?? 2.5) + (success ? 0.1 : -0.2)));
-  const intervalDays = success
-    ? repetitions === 1 ? 1 : repetitions === 2 ? 3 : Math.max(1, Math.round((prior?.intervalDays ?? 0) * ease))
-    : 1;
+  const intervalDays = boundedReviewInterval(repetitions,prior?.intervalDays??0,ease);
   return { repetitions, lapses, ease, intervalDays, lastScore: score };
 }
 function replayableLegacy(snapshot) {
@@ -181,33 +180,34 @@ export function getTodayRecommendation(profile, reviewPlan, asOf) {
       (b.estimatedProficiency ?? b.scoreSum / b.attempts) || a.tagId.localeCompare(b.tagId));
   // A descriptive learning signal, not a calibrated mastery probability.
   // Keep the legacy weakSkillTags ordering for existing consumers.
-  const breakdown = new Map((profile.extensions?.['adaptive.evidence']?.skillBreakdown ?? [])
-    .map(row => [row.tagId, row]));
+  const practiceEvidence=profile.extensions?.['adaptive.evidence'];
+  const breakdown = new Map((practiceEvidence?.skillBreakdown ?? []).map(row => [row.tagId,row]));
+  const newEvidence=practiceEvidence?.practiceExposureVersion===PRACTICE_EXPOSURE_VERSION;
   const diagnostics = profile.skills.map(skill => {
     const evidence = breakdown.get(skill.tagId);
     const uniqueQuestionCount = evidence?.uniqueQuestionCount ?? null;
     const observedMean = skill.attempts ? skill.scoreSum / skill.attempts : null;
-    const sufficient = skill.attempts >= 5 && uniqueQuestionCount >= 3 &&
-      Number.isFinite(skill.estimatedProficiency);
+    const partition=newEvidence?summarizePracticePartition(evidence,skill.attempts):null;
+    const split=partition??{
+      firstPracticeAttempts:null,firstPracticeMean:null,repeatedPracticeAttempts:null,repeatedPracticeMean:null,
+    };
     return {
       tagId: skill.tagId, attempts: skill.attempts, uniqueQuestionCount, observedMean,
       practiceAttempts: evidence?.practiceAttempts ?? null,
       unseenAssessmentAttempts: evidence?.unseenAssessmentAttempts ?? null,
       contaminatedAssessmentAttempts: evidence?.contaminatedAssessmentAttempts ?? null,
-      status: !skill.attempts ? 'unobserved' : !sufficient ? 'insufficient-evidence' :
-        observedMean < 0.8 ? 'practice-priority' : 'observed-high-score',
+      ...split,
+      status: practiceStatus(skill.attempts,split.firstPracticeAttempts,split.firstPracticeMean),
     };
   }).sort((a,b)=>a.tagId.localeCompare(b.tagId));
   return {
     ...V1, generatedAsOf: at,
-    diagnosticPolicy: { version: 'observed-practice-priority/1.0.0',
-      minAttempts: 5, minUniqueQuestions: 3, practiceScoreThreshold: 0.8,
-      calibratedMastery: false },
+    diagnosticPolicy: {...PRACTICE_DIAGNOSTIC_POLICY},
     skillDiagnostics: diagnostics,
     evidencePriorityTags: diagnostics.filter(x=>x.status==='practice-priority')
-      .sort((a,b)=>a.observedMean-b.observedMean||a.tagId.localeCompare(b.tagId)).map(x=>x.tagId),
+      .sort((a,b)=>a.firstPracticeMean-b.firstPracticeMean||a.tagId.localeCompare(b.tagId)).map(x=>x.tagId),
     samplingPriorityTags: diagnostics.filter(x=>['unobserved','insufficient-evidence'].includes(x.status))
-      .sort((a,b)=>a.attempts-b.attempts||a.tagId.localeCompare(b.tagId)).map(x=>x.tagId),
+      .sort((a,b)=>(a.firstPracticeAttempts??0)-(b.firstPracticeAttempts??0)||a.tagId.localeCompare(b.tagId)).map(x=>x.tagId),
     dueQuestions: due.map(item => ({ ...item })),
     weakSkillTags: weakSkills.map(x => x.tagId),
     unknownSkillTags: profile.skills.filter(x => x.attempts === 0).map(x => x.tagId),

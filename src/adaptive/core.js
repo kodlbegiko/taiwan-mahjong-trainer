@@ -2,7 +2,7 @@
 export const CONTRACT_VERSION = 'master-academy/1.0.0';
 export const ADAPTIVE_SCHEMA_VERSION = 1;
 export const ABILITY_ALGORITHM_VERSION = 'adaptive-evidence/1.0.0';
-export const REVIEW_ALGORITHM_VERSION = 'adaptive-review/1.0.0';
+export const REVIEW_ALGORITHM_VERSION = 'adaptive-review/1.1.0';
 export const SESSION_ALGORITHM_VERSION = 'adaptive-session/1.0.0';
 export const DEFAULT_TIMEZONE = 'Asia/Taipei';
 export const V1 = Object.freeze({ schemaVersion: 1, contractVersion: CONTRACT_VERSION });

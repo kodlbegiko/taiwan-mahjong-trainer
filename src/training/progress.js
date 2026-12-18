@@ -2,6 +2,14 @@ import { validateDecisionRecord } from './records.js';
 
 const DAY = 86_400_000;
 
+// A conservative scheduling ceiling, not a calibrated forgetting model.
+export const MAX_REVIEW_INTERVAL_DAYS = 90;
+export function boundedReviewInterval(repetitions,previousDays,ease){
+  if(repetitions<=1)return 1;
+  if(repetitions===2)return 3;
+  return Math.min(MAX_REVIEW_INTERVAL_DAYS,Math.max(1,Math.round(previousDays*ease)));
+}
+
 /** Human-unvalidated task/difficulty labels are kept separate from performance. */
 export function summarizeWeaknesses(records) {
   if (!Array.isArray(records)) throw new TypeError('records 必須是陣列');
@@ -42,9 +50,7 @@ export function advanceReview(previous, record) {
   const repetitions = success ? prior.repetitions + 1 : 0;
   const lapses = prior.lapses + (success ? 0 : 1);
   const ease = Math.max(1.3, Math.min(3, prior.ease + (success ? 0.1 : -0.2)));
-  const intervalDays = success
-    ? repetitions === 1 ? 1 : repetitions === 2 ? 3 : Math.max(1, Math.round(prior.intervalDays * ease))
-    : 1;
+  const intervalDays = boundedReviewInterval(repetitions,prior.intervalDays,ease);
   const dueAt = new Date(Date.parse(record.timestamp) + intervalDays * DAY).toISOString();
   return { exerciseId: record.exerciseId, repetitions, intervalDays, ease, lapses, dueAt, lastScore: score };
 }

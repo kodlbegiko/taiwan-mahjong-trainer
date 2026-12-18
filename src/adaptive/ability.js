@@ -3,6 +3,7 @@ import {
   validateRegistry, uniqueRefs, recordKey,
 } from './core.js';
 import { normalizeRecordEntries, makeRecordRef } from './records.js';
+import { practiceExposureKey, PRACTICE_EXPOSURE_VERSION } from './practice-evidence.js';
 
 const MIN_ESTIMATE_ATTEMPTS = 5;
 
@@ -75,10 +76,13 @@ export function buildAbilityProfile({
   const buckets = new Map([...byTag.keys()].sort().map(tagId => [tagId, {
     tagId, attempts: 0, correct: 0, scoreSum: 0, totalDuration: 0,
     evidenceRefs: [], questionIds: new Set(), practiceAttempts: 0,
+    eligiblePracticeAttempts:0, firstPracticeAttempts:0, firstPracticeScoreSum:0,
+    repeatedPracticeAttempts:0, repeatedPracticeScoreSum:0,
     assessmentAttempts: 0, unseenAssessmentAttempts: 0,
     contaminatedAssessmentAttempts: 0, assessmentQuestionIds: new Set(),
   }]));
   const seenPracticeQuestions = new Set(), seenAssessmentQuestions = new Set();
+  const seenPracticeShapes = new Set();
   for (const entry of normalized) {
     const ref = makeRecordRef(entry.kind, entry.record);
     const linked = links.get(recordKey(ref));
@@ -87,9 +91,18 @@ export function buildAbilityProfile({
       ? entry.record.questionRef.questionId + '@' + entry.record.questionRef.questionVersion
       : entry.record.exerciseId + '@legacy-exercise-v3';
     const isAssessment = assessment.has(recordKey(ref));
+    const exposure=practiceExposureKey(entry.kind,entry.record);
+    const first=!seenPracticeShapes.has(exposure);
+    // Prior records count as exposure even when not mapped to a skill or
+    // marked as an assessment. Those records do not add practice scores.
+    seenPracticeShapes.add(exposure);
     const trulyUnseen = isAssessment && !seenPracticeQuestions.has(questionKey) &&
       !seenAssessmentQuestions.has(questionKey);
     const tags = mappedTags(entry, registry, byTag, links);
+    // Error-only mappings are intentionally not treated as a scored sample of
+    // that skill: its correct answers might never receive the same mapping.
+    const scoredPracticeTags=new Set(entry.kind==='academy-v1'||linked?tags:
+      registry.legacyMappings?.taskTypes?.[entry.record.taskType]??[]);
     for (const tagId of tags) {
       const bucket = buckets.get(tagId);
       bucket.attempts++;
@@ -105,7 +118,18 @@ export function buildAbilityProfile({
         if (trulyUnseen) bucket.unseenAssessmentAttempts++;
         else bucket.contaminatedAssessmentAttempts++;
         bucket.assessmentQuestionIds.add(questionId);
-      } else bucket.practiceAttempts++;
+      } else {
+        bucket.practiceAttempts++;
+        if(!scoredPracticeTags.has(tagId))continue;
+        bucket.eligiblePracticeAttempts++;
+        if(first){
+          bucket.firstPracticeAttempts++;
+          bucket.firstPracticeScoreSum+=entry.record.score;
+        }else{
+          bucket.repeatedPracticeAttempts++;
+          bucket.repeatedPracticeScoreSum+=entry.record.score;
+        }
+      }
     }
     if (isAssessment) seenAssessmentQuestions.add(questionKey);
     else seenPracticeQuestions.add(questionKey);
@@ -130,10 +154,14 @@ export function buildAbilityProfile({
     policyVersion: 'explicit-registry-evidence/1.0.0',
     legacyImported: legacySessions.length > 0,
     extensions: { 'adaptive.evidence': {
+      practiceExposureVersion:PRACTICE_EXPOSURE_VERSION,
       legacyAggregateCount: legacySessions.length,
       unmappedRecordCount: normalized.filter(x => mappedTags(x, registry, byTag, links).length === 0).length,
       skillBreakdown: [...buckets.values()].map(b => ({
         tagId: b.tagId, practiceAttempts: b.practiceAttempts,
+        eligiblePracticeAttempts:b.eligiblePracticeAttempts,
+        firstPracticeAttempts:b.firstPracticeAttempts,firstPracticeScoreSum:b.firstPracticeScoreSum,
+        repeatedPracticeAttempts:b.repeatedPracticeAttempts,repeatedPracticeScoreSum:b.repeatedPracticeScoreSum,
         assessmentAttempts: b.assessmentAttempts,
         unseenAssessmentAttempts: b.unseenAssessmentAttempts,
         contaminatedAssessmentAttempts: b.contaminatedAssessmentAttempts,

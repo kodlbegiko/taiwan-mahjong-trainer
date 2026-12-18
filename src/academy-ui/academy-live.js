@@ -1,6 +1,7 @@
 /** Pure UI renderer. No private Question, answer key, or scoring code is imported. */
 import {tileAccessibleName,tileFaceMarkup} from '../tile-visuals.js';
 import {renderWaitProof} from './wait-proof-view.js';
+import {PRACTICE_EXPOSURE_VERSION,PRACTICE_DIAGNOSTIC_POLICY,summarizePracticePartition,practiceStatus} from '../adaptive/practice-evidence.js';
 import {mistakeFocus,mistakeFocusesFor} from '../training/mistake-types.js';
 
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&#39;'}[c]));
@@ -119,7 +120,7 @@ function lessonsView(b) {
 // Presentation only. Do not infer mastery from an attempt count or average.
 const DIAGNOSTIC_LABELS=Object.freeze({
   'unobserved':'尚未評估','insufficient-evidence':'證據不足',
-  'practice-priority':'優先練習','observed-high-score':'觀察表現良好',
+  'practice-priority':'優先練習','observed-high-score':'首答表現良好',
 });
 export function renderSkillDiagnostics(dashboard,{compact=false}={}){
   const rec=dashboard?.recommendation,profile=dashboard?.profile;
@@ -128,17 +129,19 @@ export function renderSkillDiagnostics(dashboard,{compact=false}={}){
   const recovery=dashboard?.pendingRecovery;
   if(!recovery||recovery.remaining!==0||!Array.isArray(recovery.results)||
      recovery.results.some(r=>r?.recovered!==true)||dashboard?.durable!==true||
-     rec?.diagnosticPolicy?.version!=='observed-practice-priority/1.0.0'||
-     rec.diagnosticPolicy.calibratedMastery!==false||
-     rec.diagnosticPolicy.minAttempts!==5||rec.diagnosticPolicy.minUniqueQuestions!==3||
-     rec.diagnosticPolicy.practiceScoreThreshold!==0.8||
+     !Object.entries(PRACTICE_DIAGNOSTIC_POLICY).every(([k,value])=>rec?.diagnosticPolicy?.[k]===value)||
+     profile?.evidenceBreakdown?.practiceExposureVersion!==PRACTICE_EXPOSURE_VERSION||
+     !Array.isArray(profile.evidenceBreakdown.skillBreakdown)||
      rec.calibrationStatus!==profile?.calibrationStatus||
      !Number.isFinite(Date.parse(profile?.updatedAt))||
      Date.parse(rec.generatedAsOf)!==Date.parse(profile.updatedAt)||
      !Array.isArray(rec.skillDiagnostics)||!Array.isArray(profile.skills))return fallback;
   const byId=new Map(profile.skills.map(s=>[s.tagId,s]));
+  const raw=profile.evidenceBreakdown.skillBreakdown;
+  const evidence=new Map(raw.map(x=>[x.tagId,x]));
   const rows=rec.skillDiagnostics,seen=new Set();
-  if(rows.length!==byId.size||byId.size!==profile.skills.length)return fallback;
+  if(rows.length!==byId.size||byId.size!==profile.skills.length||
+     raw.length!==byId.size||evidence.size!==byId.size)return fallback;
   for(const row of rows){
     const s=byId.get(row?.tagId);
     if(!s||seen.has(row.tagId)||!Object.hasOwn(DIAGNOSTIC_LABELS,row.status)||
@@ -147,22 +150,23 @@ export function renderSkillDiagnostics(dashboard,{compact=false}={}){
          row.uniqueQuestionCount>=0&&row.uniqueQuestionCount<=row.attempts)||
        !(row.observedMean===null||Number.isFinite(row.observedMean)&&row.observedMean>=0&&row.observedMean<=1)||
        row.observedMean!==s.meanScore)return fallback;
-    const enough=row.attempts>=5&&row.uniqueQuestionCount>=3&&Number.isFinite(s.estimatedProficiency);
-    const expected=!row.attempts?'unobserved':!enough?'insufficient-evidence':
-      row.observedMean<0.8?'practice-priority':'observed-high-score';
-    if(row.status!==expected)return fallback;
+    const partition=summarizePracticePartition(evidence.get(row.tagId),s.attempts);
+    if(!partition||!Object.entries(partition).every(([k,value])=>row[k]===value)||
+       row.status!==practiceStatus(row.attempts,row.firstPracticeAttempts,row.firstPracticeMean))return fallback;
     seen.add(row.tagId);
   }
   const order=['practice-priority','insufficient-evidence','unobserved','observed-high-score'];
   const sorted=[...rows].sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)||
-    (a.observedMean??1)-(b.observedMean??1)||a.tagId.localeCompare(b.tagId));
+    (a.firstPracticeMean??1)-(b.firstPracticeMean??1)||a.tagId.localeCompare(b.tagId));
   const shown=compact?sorted.slice(0,6):sorted;
   return '<section class="academy-surface" data-skill-diagnostics="verified"><h2>個人化學習診斷</h2>'+
-    '<p class="academy-caption">至少 5 次作答、3 道不同題目才比較觀察分數；低於 80% 列為練習優先。未經真人校準，不代表精熟度。</p>'+
-    '<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">作答／不同題</th><th scope="col">觀察平均</th><th scope="col">診斷</th></tr></thead><tbody>'+
-    shown.map(r=>'<tr data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(r.tagId)+
-      '</th><td>'+r.attempts+' 次／'+(r.uniqueQuestionCount??'—')+' 題</td><td>'+
-      (r.observedMean===null?'—':pct(r.observedMean))+'</td><td>'+DIAGNOSTIC_LABELS[r.status]+'</td></tr>').join('')+
+    '<p class="academy-caption">不同牌面首答與同形重練分開看。至少 5 副首答才判讀，低於 80% 提醒優先練習；這是題庫內觀察，未經真人校準。'+
+    '只計題型或課程確定有評的技能；單靠錯因標記不列入。首答只指本機最早記錄，不保證沒在別處看過或沒用提示。</p>'+
+    '<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">不同牌面首答</th><th scope="col">同形重練</th><th scope="col">診斷</th></tr></thead><tbody>'+
+    shown.map(r=>'<tr data-diagnostic-tag="'+escapeHTML(r.tagId)+'" data-diagnostic-status="'+escapeHTML(r.status)+'"><th scope="row">'+escapeHTML(r.tagId)+
+      '</th><td>'+r.firstPracticeAttempts+' 副 · '+(r.firstPracticeMean===null?'—':pct(r.firstPracticeMean))+
+      '</td><td>'+r.repeatedPracticeAttempts+' 次 · '+(r.repeatedPracticeMean===null?'—':pct(r.repeatedPracticeMean))+
+      '</td><td>'+DIAGNOSTIC_LABELS[r.status]+'</td></tr>').join('')+
     '</tbody></table></div>'+
     (rows.length>shown.length?'<p class="academy-caption">另有 '+(rows.length-shown.length)+' 項技能，可至成長中心查看。</p>':'')+
     '</section>';
@@ -201,17 +205,19 @@ function todayView(b){
 function growthView(b){
   const profile=b.dashboard.profile, plan=b.dashboard.reviewPlan;
   const known=profile.skills.filter(s=>s.attempts>0);
-  return head('成長中心','AbilityProfilePublic 與 ReviewPlan，所有 estimatedProficiency 均為未經真人校準的估計。')
+  return head('成長中心','先看不同牌面的首答，再對照同形重練。兩者都不等於實戰實力。')
     +(b.fixtureOnly?reason('Fixture-only · 下列資料由測試 Provider 提供，非正式能力數據。'):'')
     +'<p class="academy-caption">Profile ID：'+escapeHTML(profile.profileId)+' · '+escapeHTML(profile.calibrationStatus)
     +' · 更新：'+date(profile.updatedAt)+'</p>'
-    +'<section class="academy-surface"><h2>能力分項與可稽核證據</h2>'
-    +(known.length?'<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">作答</th><th scope="col">平均分數</th><th scope="col">未校準估計</th><th scope="col">證據數</th><th scope="col">平均耗時</th></tr></thead><tbody>'+
+    +renderSkillDiagnostics(b.dashboard)
+    +'<section class="academy-surface"><h2>全部作答紀錄（含重練）</h2>'
+    +'<p>這張表是累積紀錄，不用來推估你遇到新牌面的表現。</p>'
+    +(known.length?'<div class="academy-data-table-wrap"><table class="academy-data-table"><thead><tr><th scope="col">技能</th><th scope="col">作答</th><th scope="col">全部平均</th><th scope="col">證據數</th><th scope="col">平均耗時</th></tr></thead><tbody>'+
       known.map(x=>'<tr><th scope="row">'+escapeHTML(x.tagId)+'</th><td>'+x.attempts+'</td><td>'+pct(x.meanScore)+'</td>'+
-        '<td>'+pct(x.estimatedProficiency)+'（未校準）</td><td>'+x.evidenceRefs.length+'</td><td>'+(
+        '<td>'+x.evidenceRefs.length+'</td><td>'+(
           Number.isFinite(x.meanDurationMs)?(x.meanDurationMs/1000).toFixed(1)+' 秒':'—')+'</td></tr>').join('')+
       '</tbody></table></div>':'<p>目前沒有有效逐題能力證據，不顯示虛構弱點或實力等級。</p>')
-    +'</section>'+renderSkillDiagnostics(b.dashboard)+'<section class="academy-surface"><h2>正式複習資料</h2>'
+    +'</section><section class="academy-surface"><h2>正式複習資料</h2>'
     +'<p>ReviewPlan：'+escapeHTML(plan.planId)+' · SM-2-inspired、未經真人校準</p>'
     +'<p>已安排 '+plan.items.length+' 項，已到期且可重播 '+b.getDueItems().length+' 項。</p>'
     +'</section><section class="academy-surface"><h2>訓練 Session</h2><p>'

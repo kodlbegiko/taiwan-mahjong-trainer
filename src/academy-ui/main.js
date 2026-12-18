@@ -22,6 +22,8 @@ let page = new URLSearchParams(window.location.search).get('academy') === 'train
 let lessonId = ACADEMY_LESSONS[0].id;
 let academyLoad = {status:'loading',reason:'正在檢查正式來源…'};
 const officialPages = new Set(['today','lessons','growth']);
+const overviewPages=new Set(['today','growth']);
+let overviewNeedsRefresh=false;
 let diagnosticChoice=[];
 let diagnosticError='';
 let visibleDrillNotice='';
@@ -165,6 +167,16 @@ function render() {
     try{root.innerHTML=renderStructuralDiagnostic(diagnostic().view(),diagnosticChoice,diagnosticError);}
     catch{root.innerHTML=renderStructuralDiagnostic(null,[],'本機測驗紀錄無法讀取，原始資料未更動。');}
     return;
+  }
+  if(overviewNeedsRefresh&&overviewPages.has(page)&&academyLoad.status==='ready'){
+    try{
+      academyLoad.bridge.refresh();
+      overviewNeedsRefresh=false;
+    }catch{
+      root.innerHTML=title(page==='growth'?'成長中心':'今日訓練','練習紀錄')+
+        '<p class="academy-alert" role="status">目前無法重新核對作答紀錄，暫不顯示可能過時的統計；原資料未覆寫。</p>';
+      return;
+    }
   }
   root.innerHTML = officialPages.has(page)?renderLiveAcademy(page,academyLoad)
     :page==='training'?trainingView():page==='strategy'?strategyView():simulationView();
@@ -321,15 +333,22 @@ root?.addEventListener('click',event=>{
 });
 loadAcademyBridge(storage()).then(result=>{
   academyLoad=result;
+  overviewNeedsRefresh=false;
   render();
 }).catch(error=>{
   academyLoad={status:'unavailable',reason:'正式來源載入失敗：'+error.message};
   render();
 });
 
-window.addEventListener('academy:legacy-changed',()=>render());
+function markOverviewChanged(){
+  overviewNeedsRefresh=true;
+  render();
+}
+window.addEventListener('academy:legacy-changed',markOverviewChanged);
 window.addEventListener('storage',event=>{
   if(event.key===DIAGNOSTIC_STORAGE_KEY&&page==='diagnostic'){diagnosticChoice=[];render();}
-  if(['tw-mahjong-trainer:archive:v3','tw-mahjong-trainer:archive:v2','tw-mahjong-trainer:session:v1'].includes(event.key)) render();
+  if(['tw-mahjong-trainer:archive:v3','tw-mahjong-trainer:archive:v2','tw-mahjong-trainer:session:v1'].includes(event.key)){
+    markOverviewChanged();
+  }
 });
 if(root&&nav) render();

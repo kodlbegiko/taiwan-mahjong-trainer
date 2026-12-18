@@ -99,13 +99,20 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
     {tagId:'strategy.defense',attempts:0,meanScore:null,estimatedProficiency:null},
     {tagId:'waits.enumeration',attempts:10,meanScore:0.9,estimatedProficiency:0.9},
   ];
+  const first=[5,1,0,8], means=[0.4,1,null,0.875], repeat=[3,5,0,2], repeats=[2/3,1,null,1];
   const rows=skills.map((s,i)=>({tagId:s.tagId,attempts:s.attempts,observedMean:s.meanScore,
-    uniqueQuestionCount:[4,1,0,8][i],status:['practice-priority','insufficient-evidence','unobserved','observed-high-score'][i]}));
-  const dashboard={durable:true,pendingRecovery:{remaining:0,results:[]},profile:{updatedAt:at,calibrationStatus:'uncalibrated',skills},
+    firstPracticeAttempts:first[i],firstPracticeMean:means[i],repeatedPracticeAttempts:repeat[i],repeatedPracticeMean:repeats[i],
+    uniqueQuestionCount:first[i],status:['practice-priority','insufficient-evidence','unobserved','observed-high-score'][i]}));
+  const skillBreakdown=skills.map((s,i)=>({tagId:s.tagId,practiceAttempts:s.attempts,
+    eligiblePracticeAttempts:s.attempts,assessmentAttempts:0,firstPracticeAttempts:first[i],
+    firstPracticeScoreSum:means[i]*first[i],repeatedPracticeAttempts:repeat[i],repeatedPracticeScoreSum:repeats[i]*repeat[i]}));
+  const dashboard={durable:true,pendingRecovery:{remaining:0,results:[]},
+    profile:{updatedAt:at,calibrationStatus:'uncalibrated',skills,
+      evidenceBreakdown:{practiceExposureVersion:'shape-first-practice/1.0.0',skillBreakdown}},
     recommendation:{generatedAsOf:at,calibrationStatus:'uncalibrated',skillDiagnostics:rows,
-      diagnosticPolicy:{version:'observed-practice-priority/1.0.0',minAttempts:5,minUniqueQuestions:3,practiceScoreThreshold:0.8,calibratedMastery:false}}};
+      diagnosticPolicy:{version:'first-practice-priority/2.0.0',minFirstAttempts:5,practiceScoreThreshold:0.8,calibratedMastery:false}}};
   const html=renderSkillDiagnostics(dashboard);
-  for(const text of ['優先練習','證據不足','尚未評估','觀察表現良好','50%','100%','未經真人校準'])
+  for(const text of ['優先練習','證據不足','尚未評估','首答表現良好','40%','100%','未經真人校準'])
     assert.ok(html.includes(text),text);
   assert.ok(html.includes('data-skill-diagnostics="verified"'));
   for(const mutate of [
@@ -113,6 +120,9 @@ test('R7.4 diagnosis UI renders only versioned coherent public evidence, never m
     d=>{d.pendingRecovery=null;},d=>{d.pendingRecovery={remaining:0,results:[{recovered:false}]};},
     d=>{d.recommendation.generatedAsOf='2026-11-24T00:00:00Z';},
     d=>{d.recommendation.skillDiagnostics[0].observedMean=0.99;},
+    d=>{d.recommendation.skillDiagnostics[0].firstPracticeMean=0.99;},
+    d=>{d.profile.evidenceBreakdown.skillBreakdown[0].eligiblePracticeAttempts=9;},
+    d=>{d.profile.evidenceBreakdown.practiceExposureVersion='obsolete';},
     d=>{d.recommendation.skillDiagnostics[1].status='observed-high-score';},
     d=>{d.recommendation.skillDiagnostics.push(d.recommendation.skillDiagnostics[0]);},
     d=>{d.recommendation.diagnosticPolicy.calibratedMastery=true;},
