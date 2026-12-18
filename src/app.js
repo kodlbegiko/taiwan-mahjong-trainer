@@ -7,7 +7,7 @@ import { isWinningHand } from './training/waits.js';
 import { buildWaitProof } from './training/wait-proof.js';
 import { renderWaitProof } from './academy-ui/wait-proof-view.js';
 import { handShapeKey } from './training/diagnostic-bank.js';
-import { nextMistakeDrill } from './training/mistake-drills.js';
+import { nextMistakeDrill, nextMixedPracticeDrill } from './training/mistake-drills.js';
 import { explainVisibleDiscard, nextVisibleDiscardDrill } from './training/visible-discard.js';
 import { mistakeFocus, mistakeFocusesFor } from './training/mistake-types.js';
 import { createDecisionRecord, RECORD_SCHEMA_VERSION } from './training/records.js';
@@ -39,6 +39,9 @@ let pendingWorker = null;
 let installPrompt = null;
 let pendingAcademyReplay = null;
 let pendingPracticeDrill = null;
+let activeMistakePractice = null;
+let lastMistakeKind = null;
+let offerTransfer = false;
 const shownPracticeHands = new Set();
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -182,6 +185,8 @@ function generateQuestion({ focusHand = false } = {}) {
     const targeted = pendingPracticeDrill;
     pendingAcademyReplay = null;
     pendingPracticeDrill = null;
+    activeMistakePractice = targeted?.practice ?? null;
+    offerTransfer = false;
     exercise = targeted?.exercise ?? pending ?? createLivePracticeExercise({ seed: newId(), taskType: mode, level: difficulty });
     if (pending) validateExercise(exercise); // Never replay tampered historical snapshots.
     if (exercise.schemaVersion !== EXERCISE_SCHEMA_VERSION || exercise.answerRules.version !== SCORING_VERSION) {
@@ -307,6 +312,15 @@ function finishRecord(chosen, expectedGrade) {
 }
 
 function revealResult({ record, durable }) {
+  offerTransfer=activeMistakePractice?.lane==='coached'&&record.grade==='perfect';
+  const unprompted=activeMistakePractice?.lane==='transfer'||activeMistakePractice?.lane==='mixed';
+  $('#practice-transfer').hidden=!offerTransfer&&!unprompted;
+  $('#next-transfer-practice').hidden=!offerTransfer;
+  $('#practice-transfer-description').textContent=offerTransfer
+    ?'這題有提示、你答對了。換一副同技能的新牌，看看不提醒時能不能自己判斷。'
+    :record.grade==='perfect'
+      ?'這題沒有策略提示，你答對了。接下來可以換一類牌面練習。'
+      :'可以先照上面的錯因補練，或換另一類牌面再嘗試。';
   const drills = mistakeFocusesFor(record.errorTypes,record.taskType);
   $('#mistake-recommendations').hidden = drills.length === 0;
   $('#mistake-buttons').replaceChildren(...drills.map(error => {
@@ -458,9 +472,10 @@ function knownPracticeHands() {
   return seen;
 }
 
-function openSpecialDrill(next,message) {
+function openSpecialDrill(next,message,practice=null) {
   shownPracticeHands.add(handShapeKey(next.hand));
-  pendingPracticeDrill = {exercise:next,message};
+  if(practice)lastMistakeKind=practice.kind;
+  pendingPracticeDrill = {exercise:next,message,practice};
   if (next.taskType===mode) generateQuestion({focusHand:true});
   else {
     switchMode(next.taskType);
@@ -492,14 +507,51 @@ function tryMistakeDrill(error) {
   try {
     const next = nextMistakeDrill(error, knownPracticeHands());
     if (!next) return '這類固定補練題都做過或在本頁看過了。可繼續一般練習；不拿舊牌面冒充換題。';
-    openSpecialDrill(next,`補練：${focus.title}。${focus.hint} 這是普通練習，不計入前後測。`);
+    openSpecialDrill(next,`補練：${focus.title}。${focus.hint} 這是普通練習，不計入前後測。`,
+      {kind:error,lane:'coached'});
     return null;
   } catch {
     return '本機紀錄或補練題暫時無法核對，沒有換題；原作答保留。';
   }
 }
 
+function tryTransferPractice() {
+  if(!offerTransfer||!activeMistakePractice)return '要先答對一副有提示的補練題。';
+  try{
+    const {kind}=activeMistakePractice;
+    const next=nextMistakeDrill(kind,knownPracticeHands());
+    if(!next)return '這項技能暫時沒有新的牌面可換。可以選混合練習，不重出做過的題。';
+    openSpecialDrill(next,'換一副：這題不先給策略提示，先自己判斷。屬一般練習，不計入前後測。',
+      {kind,lane:'transfer'});
+    return null;
+  }catch{return '本機紀錄或補練題無法核對；沒有換題，原作答保留。';}
+}
+
+function tryMixedPractice() {
+  try{
+    const next=nextMixedPracticeDrill(lastMistakeKind,knownPracticeHands());
+    if(!next)return '混合練習的新牌面都已作答或在本頁看過。可回到一般練習。';
+    openSpecialDrill(next.exercise,'混合練習：只告訴你要捨牌或找聽張，不先給策略提示。不計入前後測。',
+      {kind:next.kind,lane:'mixed'});
+    return null;
+  }catch{return '本機紀錄或混合練習題無法核對；沒有換題，原作答保留。';}
+}
+
 function registerEvents() {
+  $('#next-transfer-practice').addEventListener('click',()=>{
+    const note=tryTransferPractice();
+    if(note)showDrillNotice(note);
+  });
+  $('#next-mixed-practice').addEventListener('click',()=>{
+    const note=tryMixedPractice();
+    if(note)showDrillNotice(note);
+  });
+  window.addEventListener('academy:practice-mixed',event=>{
+    if(!event.detail||typeof event.detail!=='object')return;
+    const note=tryMixedPractice();
+    if(note)event.detail.message=note;
+    else event.preventDefault();
+  });
   window.addEventListener('academy:practice-visible-discard',event=>{
     if (!event.detail || typeof event.detail!=='object') return;
     const error=tryVisibleDiscardDrill();

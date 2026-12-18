@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createExercise,replayExercise} from '../src/training/exercises.js';
-import {nextMistakeDrill} from '../src/training/mistake-drills.js';
+import {nextMistakeDrill,nextMixedPracticeDrill} from '../src/training/mistake-drills.js';
 import {mistakeFocusesFor} from '../src/training/mistake-types.js';
 import {handShapeKey,isDiagnosticReservedHand} from '../src/training/diagnostic-bank.js';
 import {BANK_SPEC} from '../src/academy/catalog.js';
@@ -47,4 +47,31 @@ test('does not suggest unsupported, scenario, or mismatched explanations',()=>{
     ['false-winning-tile','missed-winning-tile']);
   assert.deepEqual(mistakeFocusesFor(['higher-shanten'],'scenario'),[]);
   assert.equal(nextMistakeDrill('__proto__'),null);
+});
+
+test('mixed practice alternates the task families over fresh hands, without changing the input set',()=>{
+  const visited=new Set();
+  let previous=null;
+  const list=[];
+  for(let i=0;i<24;i++){
+    const q=nextMixedPracticeDrill(previous,visited);
+    const shape=handShapeKey(q.exercise.hand);
+    assert.ok(!visited.has(shape));
+    assert.equal(visited.size,i);
+    visited.add(shape);
+    previous=q.kind;
+    list.push(q.exercise.taskType);
+  }
+  assert.deepEqual(list,Array(6).fill(['discard','multi_wait','discard','tenpai']).flat());
+  assert.equal(nextMixedPracticeDrill(previous,visited),null);
+});
+
+test('if a lane is already seen, mixed ignores its same-shape hands and keeps the canonical exercise',()=>{
+  const first=nextMistakeDrill('missed-winning-tile');
+  const seen=new Set([handShapeKey(first.hand)]);
+  const next=nextMixedPracticeDrill('higher-shanten',seen);
+  assert.equal(next.kind,'missed-winning-tile');
+  assert.notEqual(next.exercise.id,first.id);
+  assert.deepEqual(replayExercise(next.exercise),next.exercise);
+  assert.equal(seen.size,1);
 });

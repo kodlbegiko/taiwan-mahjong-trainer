@@ -148,3 +148,15 @@ export function nextMistakeDrill(error,seenHands=new Set()){
   }
   return null;
 }
+
+// Alternate discard and waits while both still have a genuinely fresh hand.
+const MIX_ORDER=['higher-shanten','missed-winning-tile','lower-ukeire','false-winning-tile'];
+export function nextMixedPracticeDrill(previousKind,seenHands=new Set()){
+  const last=MIX_ORDER.indexOf(previousKind);
+  for(let offset=1;offset<=MIX_ORDER.length;offset++){
+    const kind=MIX_ORDER[(last+offset)%MIX_ORDER.length];
+    const exercise=nextMistakeDrill(kind,seenHands);
+    if(exercise)return {kind,exercise};
+  }
+  return null;
+}

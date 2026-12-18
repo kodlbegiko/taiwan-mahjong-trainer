@@ -25,6 +25,7 @@ const officialPages = new Set(['today','lessons','growth']);
 let diagnosticChoice=[];
 let diagnosticError='';
 let visibleDrillNotice='';
+let mixedDrillNotice='';
 let twoDrawNumber=0;
 let twoDrawProof=null;
 const diagnostic=()=>createStructuralDiagnostic(storage(),{
@@ -93,6 +94,9 @@ function trainingView() {
     +'<section class="academy-surface"><h2>看公開牌再何切</h2><p>用已出現的牌重新比較剩幾張有效進張。</p>'
     +actionButton('開始公開牌何切','visible-discard','','secondary')
     +(visibleDrillNotice?'<p id="visible-drill-notice" tabindex="-1" role="status">'+safe(visibleDrillNotice)+'</p>':'')+'</section>'
+    +'<section class="academy-surface"><h2>混合練習，不看提示</h2><p>交錯做何切、聽張，答前只告訴你要做什麼，答後才看錯因。</p>'
+    +actionButton('開始不提示混合練習','mixed-practice','','secondary')
+    +(mixedDrillNotice?'<p id="mixed-drill-notice" role="status" tabindex="-1">'+safe(mixedDrillNotice)+'</p>':'')+'</section>'
     +'<section class="academy-surface"><h2>同分何切：多看一摸</h2><p>同樣向聽、同樣進張，下一摸後的聽牌選擇卻可能不同。</p>'
     +actionButton('開啟同分何切示例','page','data-page="two-draw"','secondary')+'</section>'
     +'<div class="academy-course-grid">'+ACADEMY_LESSONS.map((l,i)=>'<article class="academy-course-card"><span class="academy-tag">0'+(i+1)+' · '+safe(l.level)+'</span><h2>'+safe(TASK_NAMES[l.mode])+'</h2><p>'+safe(l.objectives[0])+'</p>'
@@ -168,7 +172,7 @@ function render() {
 function show(next, focus=true) {
   if (!['diagnostic','two-draw'].includes(next)&&!PAGES.some(p=>p[0]===next)) return;
   if(next==='two-draw'){twoDrawNumber=0;twoDrawProof=null;}
-  diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';
+  diagnosticChoice=[];diagnosticError='';visibleDrillNotice='';mixedDrillNotice='';
   page=next; render();
   if (focus) {
     document.querySelector('#academy-page-heading')?.focus({preventScroll:true});
@@ -200,6 +204,20 @@ root?.addEventListener('click',event=>{
     if(twoDrawNumber+1>=twoDrawExample(twoDrawNumber).total)return;
     twoDrawNumber++;twoDrawProof=null;
     render();root.querySelector('#two-draw-prompt')?.focus();
+  }
+  if(button.dataset.action==='mixed-practice'){
+    const detail={};
+    const request=new CustomEvent('academy:practice-mixed',{detail,cancelable:true});
+    if(window.dispatchEvent(request)){
+      mixedDrillNotice=detail.message??'混合練習暫時無法開啟。';
+      render();root.querySelector('#mixed-drill-notice')?.focus();
+    }else{
+      if(mixedDrillNotice){mixedDrillNotice='';render();}
+      document.querySelector('#practice')?.scrollIntoView({block:'start'});
+      const selector=document.querySelector('#wait-picker').hidden
+        ? '#hand button[data-tile]' : '#wait-options button:not(:disabled)';
+      document.querySelector(selector)?.focus({preventScroll:true});
+    }
   }
   if(button.dataset.action==='visible-discard'){
     const detail={};
