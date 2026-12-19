@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family: Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font-family: Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", system-ui, sans-serif;
   font-synthesis: none;
   line-height: 1.55;
   background: #0b2224;
@@ -435,4 +435,43 @@ footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wr
   .tile:is(.picked, [aria-pressed="true"]) {
     transform: none;
   }
+}
+
+/* R7: PWA and legacy V0.2 controls remain tappable on touch screens. */
+.pwa-bar button, .text-btn, #install-app, #update-app { min-height: 44px; }
+.pwa-bar button { touch-action: manipulation; }
+@media (max-width: 640px) {
+  .pwa-bar div { flex-wrap: wrap; }
+  .pwa-bar p { overflow-wrap: anywhere; }
+}
+
+/* A real iOS Safari installation path exists even without beforeinstallprompt. */
+.pwa-install-help { margin: 10px 0 4px; color: #ccded3; font-size: 12px; line-height: 1.7; }
+.pwa-install-help summary { display: inline-flex; align-items: center; cursor: pointer; min-height: 44px; padding: 6px 8px; color: #f7e0ac; text-decoration: underline; text-underline-offset: 3px; }
+.pwa-install-help summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.pwa-install-help p { margin: 3px 0 9px; max-width: 750px; overflow-wrap: anywhere; }
+
+/* Ivory Engraving: common polished resin tile body. */
+.tile {
+  background: linear-gradient(145deg,#fffef9 0%,#fcf9ef 47%,#eae5d6 100%);
+  border: 1px solid #d6d0be;
+  border-right: 3px solid #c5beab;
+  border-bottom: 7px solid #32765b;
+  border-radius: 6px;
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #cfc8b4,
+    0 2px 0 #1b4938,0 4px 5px #071c1680;
+}
+.tile::before {
+  inset: 1px; border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #fff9, inset 0 -2px 3px #bdb19b33;
+}
+.tile .tile-face-image {
+  inset: 2px; width:calc(100% - 4px); height:calc(100% - 4px);
+  max-width:none; max-height:none; object-fit:contain;
+}
+.tile .tile-face-image[hidden] { display:none; }
+
+/* Shared carved-face relief. Preserve selected/focus and small tile geometry. */
+.tile .tile-face-image {
+  filter:drop-shadow(0 1px 0 #fff9) drop-shadow(0 -.6px 0 #3a2e2538);
 }
